@@ -703,6 +703,8 @@ TIPS = {
                          "slow changes such as corrosion or drying.", "lapse"),
     "Start focus stack": ("Focus stack", "Start, turn the focus slowly from the bottom of the part to the top, then "
                           "finish. Keep the part still.", "stack"),
+    "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
+                        "then finish. The map in the corner shows what you have so far.", None),
 
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
@@ -768,6 +770,8 @@ TOUR = [
      "lapse"),
     (2, "Start focus stack", "Tall parts", "Start, slowly turn the focus from bottom to top, then finish. You get one "
      "picture that is sharp all over.", "stack"),
+    (2, "Start stitching", "Large parts", "Start, slowly slide the part below the lens, then finish. You get one "
+     "large picture that you can measure.", None),
     (3, "part", "Inspect parts", "Type a part name and any notes.", None),
     (3, "PASS", "Pass or fail", "One click saves the picture and logs the result.", "pass"),
     (3, "Create and open report", "Report", "Turns the log into a page you can print or share.", "report"),
@@ -895,6 +899,8 @@ class Help:
             return "Type a part name first."
         if key == "Start focus stack" and a.stack is not None:
             return f"{len(a.stack['frames'])} pictures taken so far. Click to merge them."
+        if key == "Start stitching" and a.stitch is not None:
+            return f"{a.stitch['st'].pieces} pieces joined so far. Click to finish."
         if key == "Start time-lapse" and a.lapse:
             return f"{a.lapse['n']} taken, {a.lapse['left']} to go. Click to stop."
         if key == "view_mode":
@@ -1214,6 +1220,8 @@ class Help:
             return anchor("Start time-lapse")
         if a.stack is not None:
             return anchor("Start focus stack")
+        if a.stitch is not None:
+            return anchor("Start stitching")
         if a.tool.get() != "Pan":
             return anchor(a.tool.get())
         if w is a.cv:

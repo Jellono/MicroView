@@ -1,0 +1,83 @@
+name: Windows installer
+
+# Builds MicroView-Setup-<version>.exe.
+#
+# - A tag that starts with "v" (for example v1.4.0) builds the installer and
+#   publishes it as a GitHub release.
+# - A change to the packaging files builds and tests the installer, and keeps
+#   it as a build artifact for 14 days. Nothing is published.
+# - "Run workflow" on the Actions page does the same by hand.
+on:
+  push:
+    tags: ["v*"]
+    branches: [main]
+    paths: ["packaging/**", ".github/workflows/installer.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -r requirements.txt pyinstaller
+      - name: Read the version
+        shell: pwsh
+        run: |
+          $v = python -c "import microview; print(microview.__version__)"
+          "VERSION=$v" >> $env:GITHUB_ENV
+      - name: Check that the tag is the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          if ("v$env:VERSION" -ne "${{ github.ref_name }}") {
+            throw "The tag ${{ github.ref_name }} is not the version $env:VERSION in microview/__init__.py"
+          }
+      - name: Build the program
+        run: python -m PyInstaller packaging/microview.spec --noconfirm
+      - name: Test the program
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\MicroView\MicroView.exe -ArgumentList '--self-test', "$PWD\selftest.txt" -Wait -PassThru
+          Get-Content selftest.txt
+          if ($p.ExitCode -ne 0) { throw "The self-test of the built program failed" }
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DAppVersion=$env:VERSION" packaging\installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+      - name: Test the installer
+        shell: pwsh
+        run: |
+          $setup = "dist\MicroView-Setup-$env:VERSION.exe"
+          $dir = "$env:RUNNER_TEMP\MicroViewInstalled"
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NORESTART', "/DIR=$dir" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The installer ended with code $($p.ExitCode)" }
+          $p = Start-Process "$dir\MicroView.exe" -ArgumentList '--self-test', "$PWD\installed.txt" -Wait -PassThru
+          Get-Content installed.txt
+          if ($p.ExitCode -ne 0) { throw "The self-test of the installed program failed" }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "The uninstaller ended with code $($p.ExitCode)" }
+          "Installer size: {0:N1} MB" -f ((Get-Item $setup).Length / 1MB)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MicroView-Setup-${{ env.VERSION }}
+          path: dist/MicroView-Setup-${{ env.VERSION }}.exe
+          retention-days: 14
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "${{ github.ref_name }}" "dist/MicroView-Setup-$env:VERSION.exe"
+          --title "Micro View $env:VERSION"
+          --notes "Download MicroView-Setup-$env:VERSION.exe and run it. No Python is needed. Windows can show a warning because the installer is not signed: click More info, then Run anyway. The changes are in CHANGELOG.md."

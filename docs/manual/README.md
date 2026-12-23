@@ -2,7 +2,7 @@
 
 This manual shows you how to use Micro View with a USB microscope. The pictures of the parts come from the [sample project](../../Sample%20Project) in this repository.
 
-**Version 1.3** · Author: David Libby
+**Version 1.4** · Author: David Libby
 
 ![The Micro View main window](img/main_window.png)
 
@@ -44,7 +44,18 @@ The picture shows the microscope on a printed calibration grid.
 
 <br clear="right">
 
-**Steps**
+**Windows: use the installer**
+
+You do not need Python for this.
+
+1. Open the [releases page](https://github.com/Jellono/MicroView/releases/latest).
+2. Download `MicroView-Setup-<version>.exe`.
+3. Run the file. Windows can show the warning "Windows protected your PC", because the installer is not signed. Click **More info**, then **Run anyway**.
+4. Connect the microscope with its USB cable.
+5. Select **PC Camera** on the screen of the microscope.
+6. Start **Micro View** from the Start menu.
+
+**All systems: run from the source**
 
 1. Download or clone this repository.
 2. Open a terminal in the `MicroView` folder.
@@ -282,6 +293,32 @@ A tall part is never sharp from bottom to top in one picture. A focus stack merg
 
 ![A focus stack from the sample project](img/sample_32_focus_stack.jpg)
 
+### Stitching
+
+The microscope sees only a few millimetres. Stitching joins many views into one large picture of the part.
+
+1. Put one end of the part below the lens and focus.
+2. Click **Start stitching**.
+3. Slide the part slowly. Do not turn it, and do not lift it.
+4. Look at the map in the top right corner of the picture. It shows the area you have so far, and a frame for the current view.
+5. Cover the full area that you want. You can go left, right, up and down in any order.
+6. Click **Finish stitching**.
+7. Press <kbd>S</kbd> to save the large picture.
+
+![Stitching in progress, with the map in the corner](img/stitching.jpg)
+
+The large picture keeps the calibration of the live picture. So you can measure a distance that is longer than one view.
+
+![A measurement across a stitched picture](img/stitched_result.jpg)
+
+The two pictures above show a drawn test board, not a real part.
+
+- If the frame on the map turns red, the app has lost the position. Slide the part back until the frame is in the accent colour again.
+- Move slowly: about one quarter of the view each second is a good speed.
+- A surface without detail, such as clean glass or plain paper, cannot be stitched.
+- Areas that the microscope did not see stay black.
+- The largest stitched picture is 64 megapixels. At that size the app finishes by itself.
+
 ---
 
 ## 8. Inspect parts (Inspect tab)
@@ -436,7 +473,7 @@ The app changes at once. The theme is saved for your user account on this comput
 | **Sand** | Warm paper tones, amber accents |
 | **High contrast** | Black and white with yellow, for bright workshop screens |
 
-> **Note:** You cannot change the theme during a recording, a time-lapse or a focus stack.
+> **Note:** You cannot change the theme during a recording, a time-lapse, a focus stack or stitching.
 
 ---
 

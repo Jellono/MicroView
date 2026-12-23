@@ -53,12 +53,22 @@ python -m microview
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
 | `microview/calibration.py` | Calibration grid PDFs |
+| `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
+| `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/guide.html` | The guide that F1 opens |
 | `tests/` | Automated tests |
 
 When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.
+
+## Make a release
+
+1. Set the new version in `microview/__init__.py` and add it to `CHANGELOG.md`.
+2. Merge the change into `main`.
+3. Create and push a tag with the same version, for example `v1.4.0`.
+
+GitHub then builds `MicroView-Setup-<version>.exe`, tests it and publishes it on the releases page. The workflow is `.github/workflows/installer.yml`. Only the maintainer makes releases.
 
 ## Report a problem
 

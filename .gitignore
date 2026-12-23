@@ -12,10 +12,11 @@ microscope.log*
 
 # ---- Python
 __pycache__/
+build/
+dist/
 *.py[cod]
 .venv/
 venv/
-build/
 dist/
 *.egg-info/
 .pytest_cache/

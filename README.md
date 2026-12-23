@@ -32,6 +32,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - **Image adjustments**: brightness, contrast, gamma, sharpening, noise reduction, white balance, false colour and focus highlighting
 - **Measuring**: distance, rectangle, circle, angle and area, in mm, µm, inches or mil once calibrated
 - **Capture**: snapshots, video, time-lapse and focus stacking
+- **Live stitching**: slide a large part below the lens and get one large picture that you can measure
 - **Inspection**: pass/fail log (CSV) and reports
 - **Compare**: split, blend, difference or blink against a reference picture
 - **Projects**: one file with the settings, calibrations, pictures and videos of a job
@@ -78,6 +79,19 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 GitHub runs the automated tests on Windows, Linux and macOS. Those tests open no window and use no camera. Only Windows was used with a real microscope. See [macOS and Linux](#macos-and-linux) for known limits.
 
 ## Install
+
+### Windows: the installer
+
+You do not need Python for this.
+
+1. Open the [releases page](https://github.com/Jellono/MicroView/releases/latest).
+2. Download `MicroView-Setup-<version>.exe`.
+3. Run the file. Windows can show the warning "Windows protected your PC", because the installer is not signed. Click **More info**, then **Run anyway**.
+4. Start **Micro View** from the Start menu.
+
+The installer needs no administrator rights. To remove the app, use **Settings > Apps** in Windows. Your pictures, projects and settings stay.
+
+### All systems: from the source
 
 First make sure that your computer meets the [requirements](#requirements).
 
@@ -166,7 +180,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |

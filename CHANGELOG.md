@@ -3,6 +3,14 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] - 2026-12-23
+
+### Added
+
+- **Live stitching** (Capture tab): slide a part below the lens and get one large picture of it. A map in the corner shows the progress. The large picture keeps the calibration, so you can measure a part that is larger than the view.
+- **Windows installer**: `MicroView-Setup-<version>.exe` installs the app without Python. GitHub builds it for each release.
+- An app icon, and the argument `--self-test` that checks if the program is complete.
+
 ## [1.3.0] - 2026-12-23
 
 ### Added
@@ -63,6 +71,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - First release: live view, image adjustments, calibrated measuring, capture, inspection log and compare, with a guided tour, animated tips and F1 help.
 
+[1.4.0]: https://github.com/Jellono/MicroView/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Jellono/MicroView/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Jellono/MicroView/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Jellono/MicroView/compare/v1.0.0...v1.1.0

@@ -79,14 +79,17 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import calibration, paths, themes
+from . import __version__, calibration, paths, themes
 from . import help as help_module
+from . import stitch as stitch_module
 from .help import Help
+from .stitch import Stitcher
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
 
 # The settings file and the log file are in the data folder of the user, never in the program
 # folder (see microview/paths.py). main() sets both names again after it has moved old settings.
 SETTINGS_FILE = paths.settings_file()
+ICON = Path(__file__).resolve().parent / "icon.ico"      # the app icon; icon.png lies next to it
 LOG_FILE = paths.log_file()
 # The USB vendor and product id of the microscope. Windows puts them in the device path of the
 # camera, so "Auto" can find the microscope and never opens a webcam by mistake.
@@ -1131,6 +1134,7 @@ class App:
         self.special = None               # "calibrate" / "white" one-shot tools
         self.focus_peak = 1.0
         self.lapse = self.stack = None
+        self.stitch = None                # the running live stitching, see toggle_stitch()
         self.timer_left, self.rec_path = 0, None
         self.msg_until, self.closing, self.is_full = 0, False, False
         self.thumbs = []
@@ -1529,7 +1533,7 @@ class App:
             self.check(f, t, self.show[k], self.mark_dirty)
 
     def tab_capture(self, f):
-        """Fill the Capture tab in the frame f: camera, snapshot options, time-lapse and focus stacking."""
+        """Fill the Capture tab in the frame f: camera, snapshot options, time-lapse, focus stacking and stitching."""
         self.head(f, "Camera")
         self.dev = tk.StringVar(value=self.cfg["device"])
         self.dev_box = self.combo(f, self.dev, [AUTO], self.reconfigure, "device")
@@ -1576,6 +1580,12 @@ class App:
                        "The sharp areas are merged into one picture.").pack(anchor="w")
         self.stack_btn = self.button(f, "Start focus stack", self.toggle_stack)
         self.stack_btn.pack(fill="x", pady=3)
+        self.head(f, "Stitching")
+        ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left",
+                  text="For parts larger than the view: start, slowly slide the part below the lens, "
+                       "then finish. The pieces are joined into one large picture.").pack(anchor="w")
+        self.stitch_btn = self.button(f, "Start stitching", self.toggle_stitch)
+        self.stitch_btn.pack(fill="x", pady=3)
 
     def tab_inspect(self, f):
         """Fill the Inspect tab in the frame f: part name, notes, the three result buttons and the report."""
@@ -1979,6 +1989,7 @@ class App:
         for col, prims in items:
             for pr in prims:
                 self.draw(col, pr)
+        self.draw_stitch_map()
 
     def draw(self, col, pr):
         """Draw one shape from primitives() or guides() on the canvas, in the colour col.
@@ -2540,6 +2551,91 @@ class App:
         if len(frames) >= 40:
             self.toggle_stack()
 
+    def toggle_stitch(self):
+        """Start live stitching, or finish it and show the large picture.
+
+        Start: self.stitch holds the Stitcher, the last frame it got and the small map for
+        the corner of the canvas. step_stitch() then gives it each new camera frame while
+        the user slides the part.
+        Finish: the mosaic gets the adjustments on the file-work thread, like a live frame
+        but without focus peaking. The result is shown as a still picture and is not saved
+        yet. Its scale is the scale of the live picture, so measurements on it are valid.
+        """
+        if self.stitch is None:
+            if self.eng.still is not None or not self.cam.connected:
+                return self.say("Stitching needs the live picture", True)
+            self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None)
+            self.stitch_btn.config(text="Finish stitching", style="Rec.TButton")
+            return
+        s, self.stitch = self.stitch, None
+        self.stitch_btn.config(text="Start stitching", style="TButton")
+        self.mark_dirty()                 # remove the map from the canvas
+        st = s["st"]
+        if st.pieces < 2:
+            return self.say("Nothing to stitch: the part did not move", True)
+        adj, mmpp = {**self.eng.adj, "peaking": False}, self.mmpp()
+        self.say(f"Joining {st.pieces} pieces…", secs=120)
+
+        def done(img):
+            """UI thread: show the large picture, with the scale that was in use at the finish."""
+            self.show_still(img, mmpp, "Stitched picture (not saved yet)")
+            self.say(f"Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.", secs=10)
+        self.background(lambda: adjust(st.result(), adj), done)
+
+    def step_stitch(self):
+        """Give the newest camera frame to the running stitching. tick() calls this while it runs.
+
+        The frame is the engine picture after orientation and before adjustments, so the
+        pieces do not change when the user moves a slider. Stitching is cancelled when the
+        frame size changes (another resolution or a rotation), because the pieces would
+        no longer fit together. When the mosaic is full, it finishes by itself.
+        """
+        s = self.stitch
+        f = self.eng.oriented
+        if f is None or f is s["frame"] or not self.cam.connected:
+            return
+        s["frame"], st = f, s["st"]
+        try:
+            state = st.add(f)
+        except ValueError:
+            self.stitch = None
+            self.stitch_btn.config(text="Start stitching", style="TButton")
+            self.mark_dirty()
+            return self.say("Stitching cancelled: the picture size changed", True)
+        if state == stitch_module.FULL:
+            self.say("The stitched picture has reached its largest size", True)
+            return self.toggle_stitch()
+        if state == stitch_module.ADDED or s["map"] is None:
+            small, view = st.preview()
+            s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
+        else:
+            view = st.preview_view()
+        s["view"], s["lost"] = view, state == stitch_module.LOST
+        w, h = st.extent()
+        if state == stitch_module.LOST:
+            self.say("Stitching: position lost. Move the part back to the red frame on the map.", True, secs=2)
+        else:
+            self.say(f"Stitching: {st.pieces} pieces, {w} x {h} pixels. Slide the part slowly.", secs=2)
+        self.dirty = True
+
+    def draw_stitch_map(self):
+        """Draw the small map of the mosaic in the top right corner of the canvas. render() calls this.
+
+        The map shows what is stitched so far. The frame on it is the current view: in the
+        accent colour when the position is known, red when it is lost. The items have the
+        tag "ov", so render() removes them with the marks.
+        """
+        s = self.stitch
+        if not s or s["map"] is None:
+            return
+        mw, mh = s["map"].width(), s["map"].height()
+        x, y = self.cv.winfo_width() - mw - 12, 12
+        self.cv.create_rectangle(x - 3, y - 3, x + mw + 3, y + mh + 3, fill=STAGE, outline=EDGE, tags="ov")
+        self.cv.create_image(x, y, image=s["map"], anchor="nw", tags="ov")
+        x0, y0, x1, y1 = (max(0, min(lim, v)) for v, lim in zip(s["view"], (mw, mh, mw, mh)))
+        self.cv.create_rectangle(x + x0, y + y0, x + x1, y + y1, width=2, tags="ov",
+                                 outline=DANGER if s.get("lost") else ACC)
+
     # ---- folder, gallery, inspections
     def pick_folder(self):
         """Let the user choose another capture folder. Not possible while a project is open."""
@@ -2574,7 +2670,7 @@ class App:
         if name == self.cfg["theme"]:
             return
         if self.capturing():
-            return self.say("Stop the recording, time-lapse or focus stack first", True)
+            return self.say("Stop the recording, time-lapse, focus stack or stitching first", True)
         self.sync_cfg()
         tab = self.side.index("current")
         if self.helper.touring:
@@ -2847,12 +2943,13 @@ class App:
     #   - The settings are split in two, see save_settings().
     # All reads and writes of the project file that can take long run on the file-work thread.
     def capturing(self):
-        """Return True while a recording, a time-lapse or a focus stack runs.
+        """Return True while a recording, a time-lapse, a focus stack or live stitching runs.
 
         A project cannot be opened or closed then, because the capture folder would change
         under the running capture.
         """
-        return self.eng.writer is not None or bool(self.lapse) or self.stack is not None
+        return (self.eng.writer is not None or bool(self.lapse) or self.stack is not None
+                or self.stitch is not None)
 
     def new_menu(self, parent=None):
         """Return an empty pop-up menu in the colours of the app."""
@@ -2945,7 +3042,7 @@ class App:
         can take them along. They are then copied into the new project after it has opened.
         """
         if self.capturing():
-            return self.say("Stop the recording, time-lapse or focus stack first", True)
+            return self.say("Stop the recording, time-lapse, focus stack or stitching first", True)
         p = filedialog.asksaveasfilename(title="New project", initialdir=self.project_dir(), initialfile="My project",
                                          defaultextension=PROJECT_EXT,
                                          filetypes=[("Micro View project", "*" + PROJECT_EXT)])
@@ -2993,7 +3090,7 @@ class App:
         (restore), and take in files that an earlier session left there (sync).
         """
         if self.capturing():
-            return self.say("Stop the recording, time-lapse or focus stack first", True)
+            return self.say("Stop the recording, time-lapse, focus stack or stitching first", True)
         if self.project and Path(path).resolve() == self.project.path:
             return self.say(f"The project '{self.project.name}' is open already")
         try:                              # check the new file first, so a bad one leaves the open project alone
@@ -3061,7 +3158,7 @@ class App:
         if proj is None:
             return True
         if self.capturing():
-            self.say("Stop the recording, time-lapse or focus stack first", True)
+            self.say("Stop the recording, time-lapse, focus stack or stitching first", True)
             return False
         if not self.ask_save("Close project"):
             return False
@@ -3467,6 +3564,8 @@ class App:
                 self.step_lapse()
             if self.stack is not None:
                 self.step_stack()
+            if self.stitch is not None:
+                self.step_stitch()
             if self.eng.writer is not None:
                 self.update_rec_overlay()
             seq = self.eng.out_seq
@@ -3753,14 +3852,55 @@ class ProjectFiles:
             self.fill()
 
 
+def self_test(report=None):
+    """Check that the program is complete, without a camera and without the main window.
+
+    The installer build runs "MicroView.exe --self-test" to prove that the packed program
+    has all its parts: the libraries load, the help guide and the calibration grids are
+    there, Tk can make a window, and the image functions work.
+
+    report  a file to write the result to. A program without a console cannot print.
+    Returns 0 when all is well, 1 when a part is missing.
+    """
+    problems = []
+    for name, path in (("help guide", help_module.GUIDE), ("icon", ICON),
+                       ("metric grid", calibration.FOLDER / "MicroView-calibration-grid-metric.pdf"),
+                       ("inch grid", calibration.FOLDER / "MicroView-calibration-grid-inch.pdf")):
+        if not Path(path).is_file():
+            problems.append(f"missing {name}: {path}")
+    try:
+        frame = np.random.default_rng(1).integers(0, 255, (240, 320, 3), dtype=np.uint8)
+        st = Stitcher()
+        for x in range(0, 120, 8):
+            st.add(np.roll(frame, -x, axis=1))
+        adjust(frame, dict(DEFAULT_ADJ))
+        sqlite3.connect(":memory:").execute("select 1").fetchone()
+        root = tk.Tk()
+        root.withdraw()
+        ImageTk.PhotoImage(Image.fromarray(frame))
+        root.destroy()
+    except Exception as e:                 # any failure here means a broken build
+        problems.append(f"{type(e).__name__}: {e}")
+    text = "\n".join(problems) if problems else f"Micro View {__version__}: self-test passed"
+    if report:
+        Path(report).write_text(text + "\n", "utf-8")
+    return 1 if problems else 0
+
+
 def main():
     """Start the app: set up the log file, make the Tk window, build App and run until the window closes.
+
+    With the argument --self-test the app checks its own parts and ends, see self_test().
+    An optional second argument is the file for the result.
 
     The log file is limited to about 300 KB, with one older file kept.
     A .pyw program has no console. So every error must reach the log file and, when the
     user has to know, a message box.
     """
     global SETTINGS_FILE, LOG_FILE
+    if "--self-test" in sys.argv:
+        rest = sys.argv[sys.argv.index("--self-test") + 1:]
+        sys.exit(self_test(rest[0] if rest else None))
     moved = paths.migrate()               # settings of an older version, from the program folder
     SETTINGS_FILE, LOG_FILE = paths.settings_file(), paths.log_file()
     try:
@@ -3779,6 +3919,15 @@ def main():
     except (AttributeError, OSError):
         pass
     root = tk.Tk()
+    # The window icon. Windows takes the .ico file for the title bar and the taskbar, the
+    # other systems take the PNG picture. A system that refuses the icon keeps the Tk one.
+    try:
+        if os.name == "nt":
+            root.iconbitmap(default=str(ICON))
+        else:
+            root.iconphoto(True, tk.PhotoImage(file=str(ICON.with_suffix(".png"))))
+    except tk.TclError:
+        pass
 
     def failed(*exc):
         """Tk calls this for an error in a button or event handler: log it and tell the user.
