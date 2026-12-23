@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- The app no longer crashes when you select a theme from the Project menu.
 - The window no longer opens off the screen when the monitor it was last on is gone. It moves to the main screen.
 
 ### Changed

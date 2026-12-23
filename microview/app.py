@@ -2567,6 +2567,9 @@ class App:
         project are not in the widgets, so they stay as they are.
         Not possible during a recording, time-lapse or focus stack, because their buttons
         hold the state of that work.
+
+        Never call this from the command of a menu or of another widget that it removes:
+        Tk crashes when a widget is removed while its own command runs. Use root.after().
         """
         if name == self.cfg["theme"]:
             return
@@ -3361,8 +3364,11 @@ class App:
         sub = self.new_menu(m)
         now = tk.StringVar(value=self.cfg["theme"])
         for name in themes.choices():
+            # set_theme() removes all widgets, and this menu is one of them. Tk crashes when a
+            # menu is removed while its own command still runs. So the change waits until
+            # the menu has closed.
             sub.add_radiobutton(label=name, value=name, variable=now, selectcolor=FG,
-                                command=lambda name=name: self.set_theme(name))
+                                command=lambda name=name: self.root.after(80, self.set_theme, name))
         m.theme_var = now                 # keep the variable alive as long as the menu
         m.add_cascade(label="Theme", menu=sub)
         m.tk_popup(self.proj_btn.winfo_rootx(), self.proj_btn.winfo_rooty() + self.proj_btn.winfo_height())
