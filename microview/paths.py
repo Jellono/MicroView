@@ -24,6 +24,7 @@ Author: David Libby
 import ctypes
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -164,6 +165,62 @@ def move_data_dir(target):
         pointer.parent.mkdir(parents=True, exist_ok=True)
         pointer.write_text(json.dumps({"data": str(target)}, indent=2), "utf-8")
     return target
+
+
+def screens(root):
+    """Return the screens that are connected now, each as (left, top, right, bottom) in pixels.
+
+    Windows gives one rectangle for each monitor. A second monitor at the left of the main
+    one has negative numbers. On other systems, and when Windows does not answer, the
+    result is one rectangle for the screen that Tk reports.
+    """
+    found = []
+    if os.name == "nt":
+        try:
+            from ctypes import wintypes
+            proc = ctypes.WINFUNCTYPE(ctypes.c_int, wintypes.HMONITOR, wintypes.HDC,
+                                      ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
+
+            def each(monitor, dc, rect, data):
+                r = rect.contents
+                found.append((r.left, r.top, r.right, r.bottom))
+                return 1
+
+            ctypes.windll.user32.EnumDisplayMonitors(None, None, proc(each), 0)
+        except (AttributeError, OSError):
+            found = []
+    return found or [(0, 0, root.winfo_screenwidth(), root.winfo_screenheight())]
+
+
+def fit_geometry(geometry, screens, default=(1360, 860)):
+    """Return a Tk geometry text that puts the window on a screen that exists.
+
+    geometry  the saved text: "WIDTHxHEIGHT" or "WIDTHxHEIGHT+X+Y". X and Y can be negative.
+    screens   the connected screens, from screens(). The first one is the main screen.
+
+    The saved position is kept when the top of the window (the strip with the title bar)
+    is on one of the screens for at least 120 pixels of its width. The user can then see
+    and move the window. In all other cases the window goes to the centre of the main
+    screen. That happens when the window was last on a monitor that is gone now.
+    The size never exceeds the screen that the window is on.
+    """
+    m = re.fullmatch(r"(\d+)x(\d+)(?:\+?(-?\d+)\+?(-?\d+))?", geometry.strip().replace("+-", "-"))
+    w, h = (int(m.group(1)), int(m.group(2))) if m else default
+    x, y = (int(m.group(3)), int(m.group(4))) if m and m.group(3) is not None else (None, None)
+    home = None
+    if x is not None:
+        for left, top, right, bottom in screens:
+            seen = min(x + w, right) - max(x, left)           # how much of the title bar is on this screen
+            if seen >= min(120, w) and top - 8 <= y <= bottom - 60:
+                home = (left, top, right, bottom)
+                break
+    if home is None:                      # no saved position, or it is on a screen that is gone
+        left, top, right, bottom = screens[0]
+        w, h = min(w, right - left), min(h, bottom - top - 40)
+        x, y = left + (right - left - w) // 2, top + max(0, (bottom - top - h) // 3)
+    else:
+        w, h = min(w, home[2] - home[0]), min(h, home[3] - home[1])
+    return f"{w}x{h}+{x}+{y}"
 
 
 def open_path(path, verb="open"):

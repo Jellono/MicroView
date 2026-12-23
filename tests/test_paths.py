@@ -101,3 +101,37 @@ def test_an_account_without_pictures_and_documents_gets_two_separate_folders(mon
     captures, projects = paths.default_captures(), paths.default_projects()
     assert captures != projects
     assert captures.parent == projects.parent == paths.Path.home() / "MicroView"
+
+
+ONE = [(0, 0, 1920, 1080)]
+TWO = [(0, 0, 1920, 1080), (1920, 0, 3840, 1080)]
+
+
+def test_a_window_on_a_screen_that_exists_keeps_its_place():
+    assert paths.fit_geometry("1360x860+40+30", ONE) == "1360x860+40+30"
+    assert paths.fit_geometry("1360x860+2200+100", TWO) == "1360x860+2200+100"
+
+
+def test_a_window_on_a_monitor_that_is_gone_moves_to_the_main_screen():
+    assert paths.fit_geometry("1360x860+2200+100", ONE) == "1360x860+280+73"
+    assert paths.fit_geometry("1360x860+-1800+100", ONE) == "1360x860+280+73"      # the monitor was at the left
+    assert paths.fit_geometry("1360x860+100+1500", ONE) == "1360x860+280+73"       # the monitor was below
+
+
+def test_a_window_with_only_a_sliver_on_screen_moves_too():
+    assert paths.fit_geometry("1360x860+1900+100", ONE) == "1360x860+280+73"       # 20 pixels are not enough to grab
+    assert paths.fit_geometry("1360x860+1700+100", ONE) == "1360x860+1700+100"     # 220 pixels are
+
+
+def test_a_window_larger_than_the_screen_is_made_smaller():
+    assert paths.fit_geometry("3000x2000+5000+0", [(0, 0, 1280, 720)]) == "1280x680+0+13"
+
+
+def test_a_size_without_position_and_damaged_text_go_to_the_main_screen():
+    assert paths.fit_geometry("1360x860", ONE) == "1360x860+280+73"
+    assert paths.fit_geometry("nonsense", ONE) == "1360x860+280+73"
+
+
+def test_a_second_monitor_at_the_left_has_negative_positions():
+    left = [(0, 0, 1920, 1080), (-1920, 0, 0, 1080)]
+    assert paths.fit_geometry("1360x860+-1800+100", left) == "1360x860+-1800+100"

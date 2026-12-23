@@ -1176,7 +1176,7 @@ class App:
             burn, clean   draw the marks into saved pictures; also save a copy without marks
             show          which guides are on: grid, cross, bar
             color         the colour of new marks
-            geometry      the size of the window
+            geometry      the size and the position of the window
             tips          show the picture tips
             toured        the tour has run once
             project       the path of the open project, or ""
@@ -1253,7 +1253,9 @@ class App:
         """
         r = self.root
         r.title("Micro View")
-        r.geometry(self.cfg["geometry"])
+        # The saved position can be on a monitor that is no longer connected. fit_geometry()
+        # then moves the window to the main screen.
+        r.geometry(paths.fit_geometry(self.cfg["geometry"], paths.screens(r)))
         r.minsize(980, 640)
         r.configure(bg=BG)
         # Each window and dialog gets a title bar in the colours of the theme when it shows.

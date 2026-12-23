@@ -10,6 +10,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Themes** (Project > Theme): Micro View (the original look), Light, Dark, Crimson, Crimson dark, Graphite, Sand and High contrast. "Follow Windows" uses the light or dark setting of Windows.
 - The title bar of each window follows the theme on Windows 10 and 11.
 
+### Fixed
+
+- The window no longer opens off the screen when the monitor it was last on is gone. It moves to the main screen.
+
 ### Changed
 
 - The scale bar, crosshair and grid keep one colour in all themes, because they are drawn into saved pictures.
