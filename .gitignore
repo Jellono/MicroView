@@ -1,0 +1,9 @@
+# Personal data the app writes next to itself
+captures/
+inspection_log.csv
+microscope_settings.json*
+microscope.log*
+
+__pycache__/
+*.pyc
+.venv/
