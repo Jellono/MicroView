@@ -61,11 +61,11 @@ def _known_folder(name):
 
 
 def user_folder(name):
-    """Return the user's "Documents" or "Pictures" folder. Falls back to the home folder when there is none."""
+    """Return the user's "Documents" or "Pictures" folder, or None when this account has none."""
     found = _known_folder(name) if os.name == "nt" else None
     if found is None:
         found = Path.home() / name
-    return found if found.is_dir() else Path.home()
+    return found if found.is_dir() else None
 
 
 def default_data_dir():
@@ -107,13 +107,21 @@ def log_file():
 
 
 def default_captures():
-    """Return the standard capture folder: Pictures/MicroView. The folder need not exist yet."""
-    return user_folder("Pictures") / APP_NAME
+    """Return the standard capture folder: Pictures/MicroView. The folder need not exist yet.
+
+    An account without a Pictures folder (some Linux systems) gets MicroView/Captures in the home folder.
+    """
+    base = user_folder("Pictures")
+    return base / APP_NAME if base else Path.home() / APP_NAME / "Captures"
 
 
 def default_projects():
-    """Return the standard folder for project files: Documents/MicroView. The folder need not exist yet."""
-    return user_folder("Documents") / APP_NAME
+    """Return the standard folder for project files: Documents/MicroView. The folder need not exist yet.
+
+    An account without a Documents folder gets MicroView/Projects in the home folder.
+    """
+    base = user_folder("Documents")
+    return base / APP_NAME if base else Path.home() / APP_NAME / "Projects"
 
 
 def migrate():

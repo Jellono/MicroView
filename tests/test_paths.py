@@ -90,7 +90,14 @@ def test_migrate_without_old_settings_does_nothing(home):
     assert not paths.settings_file().exists()
 
 
-def test_default_capture_and_project_folders_are_named_after_the_app():
-    assert paths.default_captures().name == "MicroView"
-    assert paths.default_projects().name == "MicroView"
-    assert paths.default_captures() != paths.default_projects()
+def test_default_capture_and_project_folders_are_in_the_users_own_folders(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "user_folder", lambda name: tmp_path / name)
+    assert paths.default_captures() == tmp_path / "Pictures" / "MicroView"
+    assert paths.default_projects() == tmp_path / "Documents" / "MicroView"
+
+
+def test_an_account_without_pictures_and_documents_gets_two_separate_folders(monkeypatch):
+    monkeypatch.setattr(paths, "user_folder", lambda name: None)
+    captures, projects = paths.default_captures(), paths.default_projects()
+    assert captures != projects
+    assert captures.parent == projects.parent == paths.Path.home() / "MicroView"
