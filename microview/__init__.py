@@ -5,6 +5,7 @@ The package has four modules:
     help         tooltips with moving pictures, the guided tour and the Help menu
     project      project files: one SQLite file with the settings and all captures
     calibration  printable calibration grids, written as PDF
+    themes       the colour themes
     paths        where the app keeps its files, and how it opens a file in another program
 
 Start the app with the file microview.pyw in the folder above this one, or with
@@ -13,5 +14,5 @@ Start the app with the file microview.pyw in the folder above this one, or with
 Author: David Libby
 """
 
-__version__ = "1.2.0"
+__version__ = "1.3.0"
 __author__ = "David Libby"

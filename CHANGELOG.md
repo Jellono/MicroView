@@ -3,6 +3,17 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-23
+
+### Added
+
+- **Themes** (Project > Theme): Micro View (the original look), Light, Dark, Crimson, Crimson dark, Graphite, Sand and High contrast. "Follow Windows" uses the light or dark setting of Windows.
+- The title bar of each window follows the theme on Windows 10 and 11.
+
+### Changed
+
+- The scale bar, crosshair and grid keep one colour in all themes, because they are drawn into saved pictures.
+
 ## [1.2.0] - 2026-12-23
 
 ### Added
@@ -47,6 +58,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - First release: live view, image adjustments, calibrated measuring, capture, inspection log and compare, with a guided tour, animated tips and F1 help.
 
+[1.3.0]: https://github.com/Jellono/MicroView/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Jellono/MicroView/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/Jellono/MicroView/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Jellono/MicroView/releases/tag/v1.0.0

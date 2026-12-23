@@ -2,7 +2,7 @@
 
 This manual shows you how to use Micro View with a USB microscope. The pictures of the parts come from the [sample project](../../Sample%20Project) in this repository.
 
-**Version 1.2** · Author: David Libby
+**Version 1.3** · Author: David Libby
 
 ![The Micro View main window](img/main_window.png)
 
@@ -19,8 +19,9 @@ This manual shows you how to use Micro View with a USB microscope. The pictures 
 9. [Compare with a good part (Compare tab)](#9-compare-with-a-good-part-compare-tab)
 10. [Projects](#10-projects)
 11. [Where your files are](#11-where-your-files-are)
-12. [Keys and mouse](#12-keys-and-mouse)
-13. [If something is wrong](#13-if-something-is-wrong)
+12. [Themes](#12-themes)
+13. [Keys and mouse](#13-keys-and-mouse)
+14. [If something is wrong](#14-if-something-is-wrong)
 
 ---
 
@@ -412,7 +413,34 @@ Micro View keeps your files in your own user folders. Each user of the computer 
 
 ---
 
-## 12. Keys and mouse
+## 12. Themes
+
+A theme sets the colours of the app. It does not change the picture from the microscope or your saved pictures.
+
+1. Click **Project**.
+2. Point to **Theme**.
+3. Click a theme.
+
+The app changes at once. The theme is saved for your user account on this computer.
+
+![The eight themes](img/themes.jpg)
+
+| Theme | Look |
+|---|---|
+| **Micro View** | The original look: dark with teal accents |
+| **Follow Windows** | Light or Dark, the same as Windows |
+| **Light** | Clean and bright, blue accents |
+| **Dark** | For a dim room |
+| **Crimson** / **Crimson dark** | Red accents on a light or a dark background |
+| **Graphite** | Soft mid-grey with teal accents |
+| **Sand** | Warm paper tones, amber accents |
+| **High contrast** | Black and white with yellow, for bright workshop screens |
+
+> **Note:** You cannot change the theme during a recording, a time-lapse or a focus stack.
+
+---
+
+## 13. Keys and mouse
 
 | Key | Action | | Key | Action |
 |---|---|---|---|---|
@@ -437,7 +465,7 @@ Micro View keeps your files in your own user folders. Each user of the computer 
 
 ---
 
-## 13. If something is wrong
+## 14. If something is wrong
 
 | What you see | What to do |
 |---|---|

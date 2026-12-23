@@ -53,6 +53,7 @@ python -m microview
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
 | `microview/calibration.py` | Calibration grid PDFs |
+| `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/guide.html` | The guide that F1 opens |
 | `tests/` | Automated tests |

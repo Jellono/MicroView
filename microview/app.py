@@ -79,7 +79,8 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import calibration, paths
+from . import calibration, paths, themes
+from . import help as help_module
 from .help import Help
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
 
@@ -96,7 +97,7 @@ RESOLUTIONS = ["1920x1080", "1280x720", "640x480"]
 UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
-LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent")
+LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1012,8 +1013,30 @@ class Engine(threading.Thread):
 
 
 # ------------------------------------------------------------ user interface
-# The colours of the window: background, panel, text, dim text and the accent (teal).
-BG, PANEL, FG, DIM, ACC = "#12171b", "#1c2329", "#dfe7ec", "#8b9aa5", "#35c2a1"
+# The colours of the window. The names and their meaning are in microview/themes.py (ROLES).
+# These are the values of the default theme. use_theme() sets them again for another theme.
+# The colour of the guides (scale bar, crosshair, grid). It is drawn into saved pictures,
+# so it is the same in every theme.
+GUIDE_COLOUR = "#35c2a1"
+(BG, PANEL, FIELD, STAGE, EDGE, FG, DIM, OFF, ACC, BTN, BTN_HOVER, SLIDER, GO, GO_HOVER, GO_TEXT,
+ DANGER, DANGER_HOVER, DANGER_TEXT, WARN, MENU) = themes.THEMES[themes.DEFAULT][2]
+
+
+def use_theme(name):
+    """Make the colours of a theme the colours of the app. name is a theme name or themes.FOLLOW.
+
+    The window code reads the colour names of this module each time it makes a widget.
+    So this function only gives the names new values, here and for the cards of the help
+    module. Widgets that exist keep their colours: App.set_theme() builds the window again.
+    """
+    c = themes.colours(name)
+    globals().update(c)
+    h = help_module
+    h.CARD, h.EDGE, h.FG, h.DIM, h.ACC = c["PANEL"], c["ACC"], c["FG"], c["DIM"], c["ACC"]
+    h.GO, h.GO_TEXT = c["GO"], c["GO_TEXT"]
+    h.NOW = help_module.YELLOW if themes.is_dark(name) else c["ACC"]
+
+
 # The mouse tools of the Measure tab. Each name except "Pan" is also the "type" of a mark.
 TOOLS = ["Pan", "Distance", "Rectangle", "Circle", "Angle", "Area", "Arrow", "Note"]
 # The text of the "Keyboard shortcuts" window (Help menu). It is shown to the user as it is.
@@ -1048,7 +1071,11 @@ Projects
 
 Where your files are
   Project > File locations shows the folders for captures,
-  projects, settings and the log. You can change each one."""
+  projects, settings and the log. You can change each one.
+
+Themes
+  Project > Theme changes the colours of the app. "Follow
+  Windows" uses the light or dark setting of Windows."""
 
 
 class App:
@@ -1114,6 +1141,7 @@ class App:
         # The help module draws its animations with the real image and measuring functions of
         # this file. It cannot import this file (a .pyw is the start script, not a module), so
         # it gets all names of this file as one object.
+        use_theme(self.cfg["theme"])
         self.helper = Help(self, types.SimpleNamespace(**globals()))
         self.build()
         self.cam.start()
@@ -1158,7 +1186,7 @@ class App:
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
-                   tips=True, toured=False, project="", recent=[])
+                   tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -1228,39 +1256,44 @@ class App:
         r.geometry(self.cfg["geometry"])
         r.minsize(980, 640)
         r.configure(bg=BG)
+        # Each window and dialog gets a title bar in the colours of the theme when it shows.
+        r.after(50, lambda: themes.title_bar(r, self.cfg["theme"]))
+        r.bind_class("Toplevel", "<Map>", lambda e: themes.title_bar(e.widget, self.cfg["theme"])
+                     if isinstance(e.widget, tk.Toplevel) else None)
         # ---- colours and styles: a dark theme on top of the "clam" theme, which lets every
         # colour be set. The named styles are Go (green), Rec (red), Dim (grey text), Head (titles).
         st = ttk.Style(r)
         st.theme_use("clam")
-        st.configure(".", background=PANEL, foreground=FG, fieldbackground="#0d1114", bordercolor="#2c363e",
-                     lightcolor=PANEL, darkcolor=PANEL, troughcolor="#0d1114", arrowcolor=FG,
+        st.configure(".", background=PANEL, foreground=FG, fieldbackground=FIELD, bordercolor=EDGE,
+                     lightcolor=PANEL, darkcolor=PANEL, troughcolor=FIELD, arrowcolor=FG,
                      insertcolor=FG, font=("Segoe UI", 9))
-        st.configure("TButton", background="#29333b", padding=(9, 4), width=0)
-        st.map("TButton", background=[("active", "#35424c"), ("disabled", PANEL)],
-               foreground=[("disabled", "#5b6770")])
-        st.configure("TScale", background="#4a5a66")
+        st.configure("TButton", background=BTN, padding=(9, 4), width=0)
+        st.map("TButton", background=[("active", BTN_HOVER), ("disabled", PANEL)],
+               foreground=[("disabled", OFF)])
+        st.configure("TScale", background=SLIDER)
         st.map("TScale", background=[("active", ACC)])
-        st.configure("Go.TButton", background="#1d7f69")
-        st.map("Go.TButton", background=[("active", "#249a80")])
-        st.configure("Rec.TButton", background="#b3363e")
-        st.map("Rec.TButton", background=[("active", "#cc434c")])
-        st.configure("Toolbutton", padding=(8, 5), background="#29333b")
-        st.map("Toolbutton", background=[("selected", "#1d7f69"), ("active", "#35424c")])
+        st.configure("Go.TButton", background=GO, foreground=GO_TEXT)
+        st.map("Go.TButton", background=[("active", GO_HOVER)])
+        st.configure("Rec.TButton", background=DANGER, foreground=DANGER_TEXT)
+        st.map("Rec.TButton", background=[("active", DANGER_HOVER)])
+        st.configure("Toolbutton", padding=(8, 5), background=BTN)
+        st.map("Toolbutton", background=[("selected", GO), ("active", BTN_HOVER)],
+               foreground=[("selected", GO_TEXT)])
         for w in ("TCheckbutton", "TCombobox"):
-            st.map(w, background=[("active", PANEL)], fieldbackground=[("readonly", "#0d1114")],
+            st.map(w, background=[("active", PANEL)], fieldbackground=[("readonly", FIELD)],
                    foreground=[("readonly", FG)], indicatorcolor=[("selected", ACC)])
-        st.configure("TNotebook.Tab", padding=(9, 5), background=BG, lightcolor=PANEL, bordercolor="#2c363e")
+        st.configure("TNotebook.Tab", padding=(9, 5), background=BG, lightcolor=PANEL, bordercolor=EDGE)
         st.map("TNotebook.Tab", background=[("selected", PANEL)], foreground=[("selected", ACC)])
         st.configure("Dim.TLabel", foreground=DIM)
         st.configure("Head.TLabel", foreground=ACC, font=("Segoe UI Semibold", 10))
-        st.configure("Treeview", background="#0d1114", fieldbackground="#0d1114", foreground=FG, bordercolor="#2c363e",
+        st.configure("Treeview", background=FIELD, fieldbackground=FIELD, foreground=FG, bordercolor=EDGE,
                      rowheight=int(22 * max(1.0, r.winfo_fpixels("1i") / 96)))
-        st.map("Treeview", background=[("selected", "#1d7f69")], foreground=[("selected", "#ffffff")])
-        st.configure("TScrollbar", background="#29333b", troughcolor="#0d1114", bordercolor="#2c363e", arrowcolor=FG)
-        st.map("TScrollbar", background=[("active", "#35424c")])
-        st.configure("Treeview.Heading", background="#29333b", foreground=FG, padding=(6, 3))
-        st.map("Treeview.Heading", background=[("active", "#35424c")])
-        r.option_add("*TCombobox*Listbox.background", "#0d1114")
+        st.map("Treeview", background=[("selected", GO)], foreground=[("selected", GO_TEXT)])
+        st.configure("TScrollbar", background=BTN, troughcolor=FIELD, bordercolor=EDGE, arrowcolor=FG)
+        st.map("TScrollbar", background=[("active", BTN_HOVER)])
+        st.configure("Treeview.Heading", background=BTN, foreground=FG, padding=(6, 3))
+        st.map("Treeview.Heading", background=[("active", BTN_HOVER)])
+        r.option_add("*TCombobox*Listbox.background", FIELD)
         r.option_add("*TCombobox*Listbox.foreground", FG)
 
         # ---- top bar: project button and badge, capture buttons, view buttons, focus meter
@@ -1285,7 +1318,7 @@ class App:
                        lambda: self.cfg.update(tips=self.helper.tips_on.get()))
         c.pack_configure(side="left", padx=(8, 0), anchor="center")
         ttk.Label(self.bar, text="Focus").pack(side="left", padx=(14, 4))
-        self.focus_cv = tk.Canvas(self.bar, width=150, height=14, bg="#0d1114", highlightthickness=0)
+        self.focus_cv = tk.Canvas(self.bar, width=150, height=14, bg=FIELD, highlightthickness=0)
         self.focus_cv.pack(side="left")
         self.helper.tip(self.focus_cv, "focus_meter")
         self.focus_cv.bind("<Button-1>", lambda e: setattr(self, "focus_peak", 1.0))
@@ -1302,7 +1335,7 @@ class App:
         # the picture. The marks are canvas items with the tag "ov" on top of it (see render).
         self.side = ttk.Notebook(r, width=330)
         self.side.pack(side="right", fill="y")
-        self.cv = tk.Canvas(r, bg="#07090b", highlightthickness=0, cursor="crosshair")
+        self.cv = tk.Canvas(r, bg=STAGE, highlightthickness=0, cursor="crosshair")
         self.cv.pack(fill="both", expand=True)
         self.img_item = self.cv.create_image(0, 0, anchor="nw")
         for name, fn in (("Image", self.tab_image), ("Measure", self.tab_measure), ("Capture", self.tab_capture),
@@ -1420,7 +1453,7 @@ class App:
         self.adj_opened = tk.BooleanVar(value=False)
         self.check(f, "Also adjust opened pictures", self.adj_opened, self.sync_still)
         self.row(f, ("Reset all adjustments", self.reset_adj))
-        self.hist_cv = tk.Canvas(f, height=80, bg="#0d1114", highlightthickness=0)
+        self.hist_cv = tk.Canvas(f, height=80, bg=FIELD, highlightthickness=0)
         self.hist_cv.pack(fill="x", pady=(8, 0))
         self.helper.tip(self.hist_cv, "histogram")
 
@@ -1550,7 +1583,7 @@ class App:
         e.pack(fill="x")
         self.helper.tip(e, "part")
         self.head(f, "Notes")
-        self.note = tk.Text(f, height=5, bg="#0d1114", fg=FG, insertbackground=FG, relief="flat", wrap="word",
+        self.note = tk.Text(f, height=5, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                             font=("Segoe UI", 9))
         self.note.pack(fill="x")
         self.helper.tip(self.note, "notes")
@@ -1587,7 +1620,7 @@ class App:
         During that time slow_update() leaves the status line alone. After it, the normal
         status text comes back.
         """
-        self.status.config(text=text, foreground="#ff8b7b" if warn else ACC)
+        self.status.config(text=text, foreground=WARN if warn else ACC)
         self.msg_until = time.time() + secs
 
     def mark_dirty(self):
@@ -1677,7 +1710,7 @@ class App:
         The screen (render), the snapshots and the recordings all draw this same list.
         """
         m, u, size = self.mmpp(), self.unit.get(), self.size()
-        items = [(ACC, guides(region or (0, 0, *size), size, m, u, {k: v.get() for k, v in self.show.items()}))]
+        items = [(GUIDE_COLOUR, guides(region or (0, 0, *size), size, m, u, {k: v.get() for k, v in self.show.items()}))]
         return [i for i in items if i[1]] + [(a["color"], primitives(a, m, u)) for a in self.marks]
 
     # ---- adjustments
@@ -2328,7 +2361,7 @@ class App:
                 self.say(f"Saved {path.name}")
                 self.refresh_gallery()
                 self.cv.config(bg="#ffffff")
-                self.root.after(60, lambda: self.cv.config(bg="#07090b"))
+                self.root.after(60, lambda: self.cv.config(bg=STAGE))
             if done:
                 done()
         self.background(work, after)
@@ -2522,6 +2555,43 @@ class App:
             paths.open_path(self.folder())
         except OSError as e:
             self.say(str(e), True)
+
+    def set_theme(self, name):
+        """Switch to another colour theme now, and keep the choice for this computer.
+
+        Tk widgets keep the colours they were made with. So this function makes the main
+        window again: it reads the controls into the settings, removes all widgets, sets the
+        new colours and calls build(). The camera, the picture, the marks and the open
+        project are not in the widgets, so they stay as they are.
+        Not possible during a recording, time-lapse or focus stack, because their buttons
+        hold the state of that work.
+        """
+        if name == self.cfg["theme"]:
+            return
+        if self.capturing():
+            return self.say("Stop the recording, time-lapse or focus stack first", True)
+        self.sync_cfg()
+        tab = self.side.index("current")
+        if self.helper.touring:
+            self.helper.end()
+        self.helper.hide_tip()
+        self.cfg["theme"] = name
+        if self.base_cfg is not None:
+            self.base_cfg["theme"] = name
+        use_theme(name)
+        for w in self.root.winfo_children():          # also closes the Project files window and dialogs
+            w.destroy()
+        self.files_win = None
+        self.thumbs, self.photo, self.shown_seq = [], None, -1
+        self.helper = Help(self, types.SimpleNamespace(**globals()))
+        self.build()
+        self.side.select(tab)
+        self.show_project()
+        self.unsaved_t = 0.0
+        self.refresh_gallery()
+        self.mark_dirty()
+        self.save_settings()
+        self.say(f"Theme: {name}")
 
     def reveal(self, path):
         """Show a file in the file manager."""
@@ -2781,8 +2851,8 @@ class App:
 
     def new_menu(self, parent=None):
         """Return an empty pop-up menu in the colours of the app."""
-        return tk.Menu(parent or self.root, tearoff=0, bg="#232c33", fg=FG, activebackground="#1d7f69",
-                       activeforeground="#ffffff", disabledforeground="#5b6770", bd=0)
+        return tk.Menu(parent or self.root, tearoff=0, bg=MENU, fg=FG, activebackground=GO,
+                       activeforeground=GO_TEXT, disabledforeground=OFF, bd=0)
 
     def ask_parent(self):
         """The window a dialog about project files belongs to.
@@ -2797,7 +2867,7 @@ class App:
         p = self.project
         self.root.title(f"{p.name}  -  Micro View project" if p else "Micro View")
         text = f"PROJECT   {p.name}" + ("   ●  not saved" if self.unsaved else "") if p else "No project"
-        self.proj_lbl.config(text=text, bg="#1d7f69" if p else PANEL, fg="#ffffff" if p else DIM)
+        self.proj_lbl.config(text=text, bg=GO if p else PANEL, fg=GO_TEXT if p else DIM)
         self.folder_lbl.config(text=f"Captures go into the project '{p.name}'" if p else self.cfg["folder"])
         if self.files_win:
             self.files_win.fill()
@@ -2812,7 +2882,7 @@ class App:
         old = getattr(self, "banner_lbl", None)
         if old is not None and old.winfo_exists():
             old.destroy()
-        b = self.banner_lbl = tk.Label(self.root, text=text, bg="#1d7f69", fg="#ffffff", justify="center",
+        b = self.banner_lbl = tk.Label(self.root, text=text, bg=GO, fg=GO_TEXT, justify="center",
                                        font=("Segoe UI Semibold", 11), padx=18, pady=9, cursor="hand2")
         b.place(in_=self.cv, relx=0.5, y=16, anchor="n")
         b.bind("<Button-1>", lambda e: b.destroy())
@@ -3162,7 +3232,7 @@ class App:
         win.transient(self.root)
         ttk.Label(win, text=f"Created {proj.get('created')}\n{proj.path}", style="Dim.TLabel",
                   justify="left").pack(anchor="w")
-        t = tk.Text(win, width=64, height=14, bg="#0d1114", fg=FG, insertbackground=FG, relief="flat", wrap="word",
+        t = tk.Text(win, width=64, height=14, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                     font=("Segoe UI", 10))
         t.pack(fill="both", expand=True, pady=8)
         t.insert("1.0", proj.get("notes"))
@@ -3286,6 +3356,13 @@ class App:
                 m.add_command(label=item[0], command=item[1], state=on)
         m.add_separator()
         m.add_command(label="File locations…", command=self.locations)
+        sub = self.new_menu(m)
+        now = tk.StringVar(value=self.cfg["theme"])
+        for name in themes.choices():
+            sub.add_radiobutton(label=name, value=name, variable=now, selectcolor=FG,
+                                command=lambda name=name: self.set_theme(name))
+        m.theme_var = now                 # keep the variable alive as long as the menu
+        m.add_cascade(label="Theme", menu=sub)
         m.tk_popup(self.proj_btn.winfo_rootx(), self.proj_btn.winfo_rooty() + self.proj_btn.winfo_height())
 
     def gallery_menu(self, e, p):
@@ -3411,7 +3488,7 @@ class App:
         frac = min(1.0, e.focus / self.focus_peak)
         self.focus_cv.delete("all")
         self.focus_cv.create_rectangle(0, 0, 150 * frac, 14, width=0,
-                                       fill=ACC if frac > 0.85 else "#d9a441" if frac > 0.5 else "#b3363e")
+                                       fill=ACC if frac > 0.85 else "#d9a441" if frac > 0.5 else DANGER)
         # Histogram: one line per colour, drawn only while the Image tab is in view. The
         # height is scaled to the highest bar. The first and the last bar are left out of that
         # scaling, because a picture with pure black or white areas would flatten all the rest.
@@ -3454,7 +3531,7 @@ class App:
             x, y = map(int, self.cursor)
             b, g, r = e.out[y, x]
             text += f"    x {x}  y {y}    RGB {r}, {g}, {b}"
-        self.status.config(text=text, foreground=FG if good or e.still is not None else "#ff8b7b")
+        self.status.config(text=text, foreground=FG if good or e.still is not None else WARN)
 
     def sync_cfg(self):
         """Copy the state of the controls of the Measure and Capture tabs into self.cfg.
@@ -3563,7 +3640,7 @@ class ProjectFiles:
         side = ttk.Frame(w, width=260)
         side.pack(side="right", fill="y", padx=(10, 0), pady=8)
         side.pack_propagate(False)
-        self.pic = tk.Label(side, bg="#0d1114", fg=DIM, text="No preview", pady=30)
+        self.pic = tk.Label(side, bg=FIELD, fg=DIM, text="No preview", pady=30)
         self.pic.pack(fill="x")
         self.detail = ttk.Label(side, wraplength=250, justify="left")
         self.detail.pack(anchor="w", pady=8)

@@ -60,6 +60,9 @@ MM = 0.1                                  # the sample board is 26 mm wide
 YELLOW = "#ffd23f"
 # Colours of the tip and tour cards: background, border, text, dim text and titles.
 CARD, EDGE, FG, DIM, ACC = "#1c2329", "#35c2a1", "#dfe7ec", "#a3b1bb", "#35c2a1"
+# The colour of a selected menu line and its text, and of the "do this now" line of a tour card.
+# The app sets all of these again when the user chooses another theme (use_theme in app.py).
+GO, GO_TEXT, NOW = "#1d7f69", "#ffffff", YELLOW
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
@@ -445,7 +448,7 @@ class Demos:
                 im[118:] = (62, 96, 30)
             if t > 0.35:
                 it = c.guides((0, 0, W, H), (W, H), self.mmpp and self.mmpp * self.px, self.unit, {name: True})
-                im = c.burn(im, c.render_overlay((W, H), [(ACC, it)]))
+                im = c.burn(im, c.render_overlay((W, H), [(c.GUIDE_COLOUR, it)]))
             return im
         # ---- note: the pointer moves to a spot and clicks, then the text appears letter by letter
         if name == "Note":
@@ -603,7 +606,7 @@ YELLOW_BGR = (63, 210, 255)               # the colour YELLOW in the blue, green
 # The animation is a name that Demos.frame() knows.
 # control -> (title, explanation, animation or None)
 TIPS = {
-    "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. Create, open, save or close a project here. File locations shows where the app keeps its files.", None),
+    "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. Create, open, save or close a project here. File locations shows where the app keeps its files. Theme changes the colours of the app.", None),
     "project_badge": ("Open project", "Green when a project is open. Click to see and manage its files.", None),
     "Snapshot": ("Snapshot  (S)", "Saves the picture you see now. Marks and the scale bar are included unless you turn "
                  "that off in the Capture tab.", "snap"),
@@ -1018,7 +1021,7 @@ class Help:
         tk.Label(body, text=text, bg=CARD, fg=FG, font=("Segoe UI", 9), wraplength=width, justify="left",
                  anchor="w").pack(fill="x", pady=(2, 0))
         if now:
-            tk.Label(body, text=now, bg=CARD, fg=YELLOW, font=("Segoe UI", 9), wraplength=width, justify="left",
+            tk.Label(body, text=now, bg=CARD, fg=NOW, font=("Segoe UI", 9), wraplength=width, justify="left",
                      anchor="w").pack(fill="x", pady=(4, 0))
 
     # ---- tour
@@ -1163,7 +1166,7 @@ class Help:
     # ---- menu
     def menu(self):
         """Show the Help menu under the Help button: the guide, the full tour, the tour of the open tab, shortcuts."""
-        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#1d7f69", activeforeground="#ffffff", bd=0)
+        m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground=GO, activeforeground=GO_TEXT, bd=0)
         tab = self.app.side.index("current")
         m.add_command(label="Guide with pictures", command=self.open_guide)
         m.add_command(label="Take the full tour", command=self.start)

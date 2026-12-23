@@ -36,6 +36,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - **Compare**: split, blend, difference or blink against a reference picture
 - **Projects**: one file with the settings, calibrations, pictures and videos of a job
 - **Calibration grids**: print a page of 1 cm or 1 inch squares when you have no ruler
+- **Themes**: eight colour themes, light and dark, plus one that follows Windows
 - **Built-in help**: a guided tour, animated tips and F1 help for the control under the mouse
 
 ![Measuring a distance](docs/img/Distance.gif)
@@ -163,7 +164,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |
