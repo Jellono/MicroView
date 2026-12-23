@@ -123,6 +123,8 @@ The guide explains each step: press F1 in the app, or open [`docs/guide.html`](d
 
 The [user manual](docs/manual/README.md) shows each feature with pictures and step-by-step instructions.
 
+The same content is in the [wiki](https://github.com/Jellono/MicroView/wiki), with one page for each subject.
+
 ## Projects
 
 A project keeps one job together in a single `.mvproj` file. The file holds the settings, the calibrations and every picture and video of that job.
