@@ -1,0 +1,64 @@
+# Contributing to Micro View
+
+Thank you for your help. This page tells you how to send a change.
+
+## How changes get in
+
+The `main` branch is protected. Only the maintainer, David Libby, can change it. All other work goes through a branch and a pull request.
+
+1. Fork the repository, or create a branch if you are a collaborator.
+2. Give the branch a short name that says what it does, for example `fix-scale-bar` or `add-ellipse-tool`.
+3. Make your change. Keep one subject for each pull request.
+4. Run the tests (see below).
+5. Push the branch and open a pull request to `main`.
+6. The maintainer reviews the pull request and merges it when it is ready.
+
+## Set up
+
+You need Python 3.12 or later. Windows is the tested system.
+
+```
+python -m pip install -r requirements-dev.txt
+```
+
+## Run the tests
+
+```
+python -m pytest
+```
+
+The tests need no microscope and open no window. Add a test when you add a function that works without the window, such as a calculation or a file format.
+
+Then start the app and try your change by hand:
+
+```
+python -m microview
+```
+
+## Code style
+
+- Keep lines at 120 characters or fewer.
+- Give each function a docstring that says what it does and why.
+- Write comments in plain, direct sentences.
+- Each source file names its author in the header. Add your name under "Author" for a file you create.
+- Texts that the user sees are short and use simple words.
+
+`ruff check .` finds most style problems.
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `microview/app.py` | The main window, the camera and engine threads, and all tools |
+| `microview/help.py` | Tooltips, the guided tour and the Help menu |
+| `microview/project.py` | Project files (SQLite) |
+| `microview/calibration.py` | Calibration grid PDFs |
+| `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
+| `docs/guide.html` | The guide that F1 opens |
+| `tests/` | Automated tests |
+
+When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.
+
+## Report a problem
+
+Open an issue on GitHub. Say what you did, what you expected and what happened. Add the file `microview.log` if the app showed an error. To find it, click **Project**, then **File locations…**

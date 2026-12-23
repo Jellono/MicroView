@@ -1,0 +1,16 @@
+# Text files are stored with LF in the repository, whatever the editor uses.
+* text=auto
+
+*.py    text diff=python
+*.pyw   text diff=python
+*.md    text
+*.html  text
+*.toml  text
+*.yml   text
+
+# Binary files: never change line endings, never try to merge.
+*.png     binary
+*.gif     binary
+*.jpg     binary
+*.pdf     binary
+*.mvproj  binary

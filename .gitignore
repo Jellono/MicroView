@@ -1,9 +1,28 @@
-# Personal data the app writes next to itself
+# ---- Data that Micro View writes next to itself (personal, never in Git)
 captures/
 inspection_log.csv
 microscope_settings.json*
+settings.json
+microview.log*
 microscope.log*
 
+# Project files hold pictures and videos. Only the sample project is in Git.
+*.mvproj
+!Sample Project/*.mvproj
+
+# ---- Python
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# ---- Editors and Windows
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

@@ -1,0 +1,51 @@
+# Changelog
+
+All notable changes to Micro View are listed in this file.
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
+
+## [1.2.0] - 2026-12-23
+
+### Added
+
+- **File locations** (Project > File locations…): see, open and change the folders for captures, projects, and the settings and log.
+- **User manual** with pictures in `docs/manual`.
+- The environment variable `MICROVIEW_HOME` sets the folder for the settings and the log, for a portable copy.
+- First support for macOS and Linux: camera selection, opening and printing files, mouse wheel and right-click. Not yet tested on those systems.
+
+### Changed
+
+- The app no longer writes into its program folder. Each user has separate files:
+  - Settings and log: `%APPDATA%\MicroView` on Windows, `~/Library/Application Support/MicroView` on macOS, `~/.config/MicroView` on Linux. The files are now named `settings.json` and `microview.log`.
+  - New captures: `Pictures/MicroView`.
+  - New projects: `Documents/MicroView`.
+- Settings from an older version are copied over at the first start. The capture folder you used stays in use.
+
+## [1.1.0] - 2026-12-23
+
+### Added
+
+- **Projects.** A project is one `.mvproj` file (SQLite) with the settings, calibrations, pictures, videos and other files of a job.
+  - Create, open, save, rename and close a project from the new **Project** button.
+  - The last project opens again when the app starts. A green badge, the window title and a notice show which project is open.
+  - **Project files** window: add, export, delete, annotate, find and sort the files of the project.
+  - Recent projects, project notes, and "Save a copy" for a backup.
+  - A warning when you close the app or a project with changes that are not saved.
+- **Calibration grids.** The Measure tab has a **Print calibration grid…** button. It prints a page of 1 cm squares with 1 mm ticks, or 1 inch squares with 1/16 inch ticks.
+- **Sample project** with one annotated picture for each feature.
+- Automated tests, run by GitHub for each push and pull request.
+
+### Changed
+
+- The code is now a Python package in the `microview` folder. Start the app with `microview.pyw` (was `microscope.pyw`) or with `python -m microview`.
+- The guide moved from `help/` to `docs/`.
+- All source files have full comments.
+
+## [1.0.0] - 2026-12-22
+
+### Added
+
+- First release: live view, image adjustments, calibrated measuring, capture, inspection log and compare, with a guided tour, animated tips and F1 help.
+
+[1.2.0]: https://github.com/Jellono/MicroView/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/Jellono/MicroView/compare/v1.0.0...v1.1.0
+[1.0.0]: https://github.com/Jellono/MicroView/releases/tag/v1.0.0

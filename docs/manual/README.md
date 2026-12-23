@@ -1,0 +1,441 @@
+# Micro View user manual
+
+This manual shows you how to use Micro View with a USB microscope. The pictures of the parts come from the [sample project](../../Sample%20Project) in this repository.
+
+**Version 1.2** · Author: David Libby
+
+![The Micro View main window](img/main_window.png)
+
+## Contents
+
+1. [Install and start](#1-install-and-start)
+2. [The main window](#2-the-main-window)
+3. [Look at a part](#3-look-at-a-part)
+4. [Improve the picture (Image tab)](#4-improve-the-picture-image-tab)
+5. [Calibrate](#5-calibrate)
+6. [Measure and mark (Measure tab)](#6-measure-and-mark-measure-tab)
+7. [Save pictures and videos (Capture tab)](#7-save-pictures-and-videos-capture-tab)
+8. [Inspect parts (Inspect tab)](#8-inspect-parts-inspect-tab)
+9. [Compare with a good part (Compare tab)](#9-compare-with-a-good-part-compare-tab)
+10. [Projects](#10-projects)
+11. [Where your files are](#11-where-your-files-are)
+12. [Keys and mouse](#12-keys-and-mouse)
+13. [If something is wrong](#13-if-something-is-wrong)
+
+---
+
+## 1. Install and start
+
+You need Python 3.12 or later. Windows is the tested system.
+
+1. Download or clone this repository.
+2. Open a terminal in the `MicroView` folder.
+3. Install the packages:
+   ```
+   python -m pip install -r requirements.txt
+   ```
+4. Connect the microscope with its USB cable.
+5. Select **PC Camera** on the screen of the microscope.
+6. Double-click `microview.pyw`.
+
+A tour starts the first time. It shows each feature in turn. Click **Tour** on the toolbar to see it again.
+
+### Get help in the app
+
+- Hold the mouse over a control. A tip with a moving picture shows what the control does.
+- Press <kbd>F1</kbd> for help about the control under the mouse.
+- Click **Help** for the guide and the list of keys.
+
+![A picture tip](../img/tip.png)
+
+---
+
+## 2. The main window
+
+![The main window with numbers](img/main_window.png)
+
+| No. | Part | Use |
+|---|---|---|
+| 1 | Toolbar | The actions you use most: Project, Snapshot, Record, Freeze, Open, zoom and turn. |
+| 2 | Focus meter | Shows how sharp the picture is. Longer is sharper. |
+| 3 | Project badge | Shows the open project in green. Click it to see the files in the project. |
+| 4 | Picture | The live picture from the microscope, or a saved picture. |
+| 5 | Scale bar | Shows the real size, after you calibrate. |
+| 6 | Tabs | Image, Measure, Capture, Inspect and Compare. |
+| 7 | Recent pictures | Your newest snapshots. Click one to open it. |
+| 8 | Status line | Camera state, picture size, frame rate and zoom. |
+
+---
+
+## 3. Look at a part
+
+1. Put the part under the microscope.
+2. Turn the focus wheel until the **focus meter** is as long as it gets.
+3. Turn the mouse wheel to zoom in and out.
+4. Drag with the right mouse button to move the picture.
+
+| Button | Key | Result |
+|---|---|---|
+| **Freeze** | <kbd>Space</kbd> | Holds the picture still. Click again to go live. |
+| **Fit** | <kbd>F</kbd> | Shows the whole picture. |
+| **1:1** | <kbd>1</kbd> | Shows each camera pixel at full size. |
+| **Rotate** | <kbd>R</kbd> | Turns the picture a quarter turn. |
+| **Mirror** | <kbd>H</kbd> | Swaps left and right. |
+| **Flip** | | Turns the picture upside down. |
+| **Full screen** | <kbd>F11</kbd> | Fills the screen. Press <kbd>Esc</kbd> to go back. |
+| **Open…** | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Opens a saved picture, so you can measure on it. |
+
+> **Tip:** The focus meter remembers the sharpest view so far. Click the meter to start again with a new part.
+
+![The focus meter](../img/focus.gif)
+
+---
+
+## 4. Improve the picture (Image tab)
+
+<img src="img/tab_image.png" alt="The Image tab" width="300" align="right">
+
+The Image tab changes how the picture looks. It does not change the microscope.
+
+- Drag a slider to change a value.
+- Double-click a slider to set it back.
+- Click **Reset all adjustments** to set the full tab back.
+
+The **histogram** at the bottom shows dark tones on the left and bright tones on the right. If the curve piles up against an edge, detail is lost.
+
+<br clear="right">
+
+### Sliders
+
+The first picture is the live view with no adjustment. Each other picture shows one slider.
+
+| | |
+|---|---|
+| ![Live view](img/sample_01_live_view.jpg) **Live view.** No adjustment. | ![Brightness](img/sample_02_brightness.jpg) **Brightness.** Makes the picture lighter or darker. |
+| ![Contrast](img/sample_03_contrast.jpg) **Contrast.** Makes edges stand out. | ![Gamma](img/sample_04_gamma.jpg) **Gamma.** Brings out detail in dark areas. |
+| ![Colour](img/sample_05_colour.jpg) **Colour.** 0 is grey, 1 is normal, higher is more vivid. | ![Sharpen](img/sample_06_sharpen.jpg) **Sharpen.** Makes edges crisp. It cannot repair a picture that is out of focus. |
+| ![Local contrast](img/sample_07_local_contrast.jpg) **Local contrast.** Evens out the light and lifts faint detail. | ![Auto white balance](img/sample_09_white_balance_auto.jpg) **White balance > Auto.** Balances the colours. |
+
+**Noise averaging** blends several frames into a cleaner picture. Keep the part still, or it smears.
+
+### White balance
+
+- **Auto** balances the colours over the whole picture.
+- **Pick white…** lets you click something that must be white or grey.
+- **Reset** goes back to the colours of the camera.
+
+### View styles
+
+The **View** list shows the same part in different ways. Negative and Edges can make faint marks and cracks easier to see.
+
+| | |
+|---|---|
+| ![Greyscale](img/sample_10_view_greyscale.jpg) **Greyscale** | ![Negative](img/sample_11_view_negative.jpg) **Negative** |
+| ![False colour](img/sample_12_view_false_colour.jpg) **False colour** | ![Edges](img/sample_13_view_edges.jpg) **Edges** |
+
+### Focus peaking
+
+Select **Focus peaking** (key <kbd>K</kbd>). The app paints the parts that are in focus red while you turn the focus wheel. The **Peaking threshold** slider sets how many edges get paint.
+
+![Focus peaking](img/sample_15_focus_peaking.jpg)
+
+---
+
+## 5. Calibrate
+
+Sizes show in pixels until you calibrate. A calibration tells the app how large things really are.
+
+> **Important:** A calibration is correct only for one zoom, one focus height and one resolution. Calibrate again when you change one of these. You can save one calibration for each setup.
+
+### Calibrate with a ruler
+
+1. Put a ruler under the microscope, at the same height as your parts.
+2. Focus on the ruler.
+3. Press <kbd>Space</kbd> to freeze the picture.
+4. On the **Measure** tab, select your unit.
+5. Click **Calibrate…**
+6. Drag from the left edge of one ruler mark to the left edge of another. A longer line is more accurate.
+7. Type the real length, for example `5`, `0.5` or `1/8`.
+8. Give the calibration a name.
+9. Measure a different part of the ruler to check the result.
+
+![How to calibrate](../img/calibrate.gif)
+
+### No ruler? Print a calibration grid
+
+<img src="img/print_grid.png" alt="The Print calibration grid window" width="330" align="right">
+
+1. On the **Measure** tab, click **Print calibration grid…**
+2. Select **Metric** (1 cm squares, 1 mm ticks) or **Imperial** (1 inch squares, 1/16 inch ticks).
+3. Click **Print** to use your default printer. Click **Open** to see the page first.
+4. Print at **100% (Actual size)**, not "Fit to page".
+5. Measure the printed grid with a ruler. The correct size is written under the grid.
+6. Put the page under the microscope and calibrate as above.
+
+The two pages are also in the [`calibration`](../../calibration) folder.
+
+<br clear="right">
+
+---
+
+## 6. Measure and mark (Measure tab)
+
+![Marks on the picture](img/measure_tools.png)
+
+<img src="img/tab_measure.png" alt="The Measure tab" width="300" align="right">
+
+1. Press <kbd>Space</kbd> to freeze the picture. This stops shake.
+2. Click a tool.
+3. Draw on the picture.
+
+- The coloured squares set the colour of the next mark.
+- **Undo** (<kbd>Ctrl</kbd>+<kbd>Z</kbd>) removes the last mark.
+- **Clear marks** (<kbd>Delete</kbd>) removes all marks.
+- **Copy values** copies all measurements, ready to paste into a spreadsheet.
+- **Show sizes in** changes the unit: mm, µm, in or mil. Existing marks change too.
+
+<br clear="right">
+
+### The tools
+
+| Tool | How to draw | Example from the sample project |
+|---|---|---|
+| **Distance** (<kbd>D</kbd>) | Drag from one edge to the other. Hold <kbd>Shift</kbd> to keep the line straight. | ![Distance](img/sample_19_measure_distance.jpg) |
+| **Rectangle** | Drag from corner to corner. Shows width, height and area. | ![Rectangle](img/sample_20_measure_rectangle.jpg) |
+| **Circle** | Start at the centre and drag to the edge. Shows diameter and area. | ![Circle](img/sample_21_measure_circle.jpg) |
+| **Angle** | Click three points: one end, the corner, the other end. | ![Angle](img/sample_22_measure_angle.jpg) |
+| **Area** | Click around a shape. Double-click or press <kbd>Enter</kbd> to finish. Shows area and perimeter. | ![Area](img/sample_23_measure_area.jpg) |
+| **Arrow** and **Note** | Arrow: drag toward the detail, then type a label. Note: click a spot and type. | ![Arrow and Note](img/sample_24_arrow_and_note.jpg) |
+| **Pan** (<kbd>P</kbd>) | Drag to move the picture when you are zoomed in. | |
+
+### Guides
+
+The guides help you judge size and position. The picture shows all three.
+
+- **Scale bar** shows the real size on screen and in saved pictures.
+- **Crosshair** (<kbd>C</kbd>) marks the exact centre.
+- **Grid** (<kbd>G</kbd>) draws evenly spaced lines, in real units after you calibrate.
+
+![Scale bar, crosshair and grid](img/sample_26_guides_scale_bar_crosshair_grid.jpg)
+
+---
+
+## 7. Save pictures and videos (Capture tab)
+
+<img src="img/tab_capture.png" alt="The Capture tab" width="300" align="right">
+
+### Snapshot
+
+Click **Snapshot** on the toolbar, or press <kbd>S</kbd>. The app saves the picture you see.
+
+- **PNG** keeps all detail. **JPG** makes a smaller file.
+- **Include marks and scale bar** draws your marks into the saved picture.
+- **Also save a copy without marks** saves a second picture with `_clean` in its name.
+- **Snapshot in 3 s** gives you three seconds to let go of the microscope.
+
+### Video
+
+Click **Record** on the toolbar, or press <kbd>V</kbd>. Click again to stop and save.
+
+### Camera
+
+**Auto** finds the microscope and does not open a webcam. `1920x1080` shows the most detail.
+
+<br clear="right">
+
+### Time-lapse
+
+1. Type the seconds between pictures.
+2. Type the number of pictures.
+3. Click **Start time-lapse**.
+
+The app takes the pictures and joins them into a video. Use this for slow changes, such as drying or corrosion.
+
+![Time-lapse](../img/lapse.gif)
+
+### Focus stacking
+
+A tall part is never sharp from bottom to top in one picture. A focus stack merges the sharp areas of many pictures.
+
+1. Keep the part still.
+2. Click **Start focus stack**.
+3. Turn the focus slowly from the bottom of the part to the top.
+4. Click the button again to finish.
+
+![A focus stack from the sample project](img/sample_32_focus_stack.jpg)
+
+---
+
+## 8. Inspect parts (Inspect tab)
+
+<img src="img/tab_inspect.png" alt="The Inspect tab" width="300" align="right">
+
+The Inspect tab keeps a record of the parts you check.
+
+1. Type the part name or serial number in **Part**.
+2. Type what you see in **Notes**.
+3. Click **PASS**, **FAIL** or **CHECK**.
+
+Each result saves a snapshot and adds a line to `inspection_log.csv`. The file opens in Excel. Close it in Excel before you log more parts.
+
+Click **Create and open report** to make a page with each logged part, its picture and its result. You can print the page from the browser.
+
+<br clear="right">
+
+| | |
+|---|---|
+| ![A PASS result](img/inspect_pass.jpg) **PASS** for "Sample part A" | ![A FAIL result](img/inspect_fail.jpg) **FAIL** for "Sample part B" |
+
+---
+
+## 9. Compare with a good part (Compare tab)
+
+<img src="img/tab_compare.png" alt="The Compare tab" width="300" align="right">
+
+Compare a part with a known good part. Keep the zoom, the focus and the position the same for both.
+
+1. Put the good part under the microscope.
+2. Click **Use current view**. This picture is now the reference.
+3. Put the part to check under the microscope.
+4. Select **Split** or **Blend** and line the part up.
+5. Select **Difference** or **Blink** to make changes stand out.
+
+The slider moves the split line, or sets the strength of the blend or the difference. **Load…** uses a saved picture as the reference. **Clear** stops the comparison.
+
+<br clear="right">
+
+| | | |
+|---|---|---|
+| ![Split](img/sample_29_compare_split.jpg) **Split.** Reference on one side, live picture on the other. | ![Blend](img/sample_30_compare_blend.jpg) **Blend.** Both pictures, one over the other. | ![Difference](img/sample_31_compare_difference.jpg) **Difference.** Only what is not the same shows bright. |
+
+*In the sample project, a mirrored view takes the place of the second part.*
+
+---
+
+## 10. Projects
+
+A project keeps one job together in a single file with the ending `.mvproj`. The file holds your settings, calibrations, pictures, videos and any other file that you add. Copy that one file to move the job to another computer.
+
+### Use a project
+
+1. Click **Project**, then **New project…**
+2. Type a name and select a place for the file.
+3. Work as usual. Each snapshot, video, time-lapse and inspection result goes into the project.
+4. To stop, click **Project**, then **Close project**. Your own settings come back.
+
+Micro View opens the last project again when it starts. The green badge at the top right shows the name of the open project.
+
+### Unsaved changes
+
+The app saves new pictures and videos into the project by itself. Changed settings are saved when you click **Project > Save now** or close the project.
+
+While settings are not saved, the badge shows **● not saved**:
+
+![The badge with unsaved changes](img/badge_unsaved.png)
+
+If you close the app or the project now, the app asks you what to do:
+
+- **Yes** saves the changes.
+- **No** closes without the changed settings. Your pictures and videos are kept.
+- **Cancel** keeps the project open.
+
+### The files in a project
+
+Click the green badge, or click **Project**, then **Project files…**
+
+![The Project files window](img/project_files.png)
+
+| Button | Result |
+|---|---|
+| **Add files…** | Copies pictures, videos or any other file into the project. |
+| **Export selected…** / **Export all…** | Copies files out to a folder. Files in that folder are never replaced. |
+| **Open** | Opens a picture in the app, so you can measure on it. Other files open in their own program. |
+| **Note…** | Adds a note to a file. The **Find** box searches names and notes. |
+| **Delete** | Removes the selected files from the project. |
+
+> **Caution:** **Delete** cannot be undone. Export a file first if you need a copy.
+
+More commands in the **Project** menu:
+
+- **Save a copy…** writes a full backup of the project file.
+- **Rename…** changes the name of the project.
+- **Notes…** keeps a description of the job in the project.
+- **Recent projects** lists the last projects you used.
+
+### Try the sample project
+
+1. Click **Project**, then **Open project…**
+2. Select `Sample Project/Sample Project.mvproj` in this repository.
+3. Click the green badge to see the 45 files and their notes.
+
+---
+
+## 11. Where your files are
+
+Micro View keeps your files in your own user folders. Each user of the computer has separate files.
+
+| What | Standard place on Windows |
+|---|---|
+| Snapshots and videos that are not in a project | `Pictures\MicroView` |
+| Project files | `Documents\MicroView` |
+| Settings (`settings.json`) and log (`microview.log`) | `%APPDATA%\MicroView` |
+
+### Change a location
+
+1. Click **Project**, then **File locations…**
+2. Click **Change…** in the row of the location.
+3. Select the new folder.
+
+![The File locations window](img/locations.png)
+
+- **Open** shows a folder in the file manager.
+- **Use the standard folders** sets the capture folder and the project folder back.
+- A change of the capture folder does not move the files in the old folder.
+- While a project is open, captures go into the project. Close the project to change the capture folder.
+
+---
+
+## 12. Keys and mouse
+
+| Key | Action | | Key | Action |
+|---|---|---|---|---|
+| <kbd>S</kbd> | Snapshot | | <kbd>D</kbd> | Distance tool |
+| <kbd>V</kbd> | Start or stop video | | <kbd>P</kbd> | Move tool |
+| <kbd>Space</kbd> | Freeze or go live | | <kbd>G</kbd> | Grid |
+| <kbd>L</kbd> | Back to live | | <kbd>C</kbd> | Crosshair |
+| <kbd>F</kbd> | Fit to window | | <kbd>K</kbd> | Focus peaking |
+| <kbd>1</kbd> | Actual size | | <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo the last mark |
+| <kbd>+</kbd> / <kbd>-</kbd> | Zoom | | <kbd>Delete</kbd> | Clear all marks |
+| <kbd>R</kbd> | Rotate | | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Open a picture |
+| <kbd>H</kbd> | Mirror | | <kbd>F11</kbd> | Full screen |
+| <kbd>F1</kbd> | Help for the control under the mouse | | <kbd>Esc</kbd> | Cancel a drawing, end the tour, or leave full screen |
+
+| Mouse | Action |
+|---|---|
+| Wheel | Zoom |
+| Right or middle drag | Move the picture |
+| <kbd>Shift</kbd> while you draw | Keep a line straight |
+| Double-click a slider | Set it back |
+| Right-click a recent picture | Find the file, or open the project actions |
+
+---
+
+## 13. If something is wrong
+
+| What you see | What to do |
+|---|---|
+| "Microscope not found" | Examine the cable. Turn the microscope on. Select **PC Camera** on its screen, not storage. The app keeps looking, so you do not need to start it again. |
+| "Can't open the camera" | A different program uses the camera. Close other camera apps, or a second Micro View window. |
+| The camera keeps disconnecting | Use a different USB cable. Use a port on the computer, not a hub. |
+| Sizes show in pixels | No calibration is selected, or the calibration was made at a different resolution. See [Calibrate](#5-calibrate). |
+| Sizes look wrong | The focus or the stand height changed. Calibrate again. |
+| The sliders do nothing | You are looking at a saved picture. Press <kbd>L</kbd> for live, or select **Also adjust opened pictures**. |
+| The focus meter never fills | It remembers the sharpest view so far. Click it to start again. |
+| "A needed Python package is missing" | Run `python -m pip install -r requirements.txt` in the `MicroView` folder. |
+| Anything else | The file `microview.log` has the details. Click **Project**, then **File locations…**, then **Open** in the row "Settings and log". |
+
+To report a problem, open an [issue](https://github.com/Jellono/MicroView/issues) and attach the log file.
+
+---
+
+[Back to the repository](../../README.md)

@@ -1,0 +1,4 @@
+# Tools to work on Micro View. The app itself needs only requirements.txt.
+-r requirements.txt
+pytest
+ruff

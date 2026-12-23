@@ -1,10 +1,37 @@
 """Tooltips with moving pictures, the guided tour and the Help menu for Micro View.
 
-demo_frame() draws every animation. The tooltips, the tour and the pictures in
-help/guide.html all come from it, so they always match each other.
+Demos.frame() draws every animation. The tooltips, the tour and the pictures in
+docs/guide.html all come from it, so they always match each other.
+
+How this file fits with the other files
+    microview/app.py   the app. It makes one Help object and calls it for every control
+                     (tip), for the Tour and Help buttons (start, menu) and for F1 (f1).
+    This file        cannot import microview/app.py, which is the start script. So the app
+                     hands over its own functions and constants in one object, named
+                     "core" here (stored as Demos.c). The animations call the real
+                     adjust(), primitives(), compare() and so on through it. A tip
+                     therefore always shows what the app really does.
+    docs/guide.html  the guide that opens in the browser. Its sections have the ids
+                     that anchor() and Help.topic() make.
+
+Main parts, in order
+    1. Sample picture  sample_scene() draws a small circuit board with a ruler. The
+                       animations use it when there is no camera picture, or when an
+                       animation needs something that is on the board.
+    2. Drawing helpers _ease, _wave, _label, _cursor, _view, and the mouse paths (PATHS).
+    3. Demos           makes one frame of any animation: Demos.frame(name, t).
+    4. TIPS and TOUR   the texts of the tooltips and the steps of the guided tour.
+    5. Help            the user interface: tooltips, the tour, the Help menu and F1.
+
+An animation is a function of time. t runs from 0 to 1 over one loop of about four
+seconds, and a frame is W x H pixels. Nothing is stored between frames, so any frame can
+be drawn at any time.
+
+Everything in this file runs on the UI thread.
+
+Author: David Libby
 """
 import math
-import os
 import re
 import tempfile
 import tkinter as tk
@@ -15,29 +42,49 @@ import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
+from . import paths
+
 def anchor(key):
-    """Id of a control's entry in the guide."""
+    """Id of a control's entry in the guide.
+
+    key is the key of the control in TIPS. The id is "c-" plus the key in lower case, with
+    each run of other characters as one "-". For example "Pick white…" gives "c-pick-white".
+    The guide must use the same ids, or F1 opens the guide at its top.
+    """
     return "c-" + re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
 
 
-GUIDE = Path(__file__).resolve().parent / "help" / "guide.html"
+GUIDE = Path(__file__).resolve().parent.parent / "docs" / "guide.html"
 W, H = 260, 146                           # animation size
 MM = 0.1                                  # the sample board is 26 mm wide
 YELLOW = "#ffd23f"
+# Colours of the tip and tour cards: background, border, text, dim text and titles.
 CARD, EDGE, FG, DIM, ACC = "#1c2329", "#35c2a1", "#dfe7ec", "#a3b1bb", "#35c2a1"
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
 # ------------------------------------------------------------ sample picture
 def sample_scene(scale=1, missing=False):
-    """A drawn circuit board with a millimetre ruler, W x H times scale (BGR)."""
+    """A drawn circuit board with a millimetre ruler, W x H times scale (BGR).
+
+    scale    a whole number. All positions below are for scale 1 and are multiplied by it.
+             A larger picture is used for the zoom animations.
+    missing  True leaves one resistor off its pads. That is the "bad part" of the compare
+             and inspect animations.
+
+    The board has a chip with pins and tracks, two chip resistors, three round pads and, at
+    the bottom, a ruler with 10 pixels per millimetre at scale 1. The constant MM and the
+    mouse paths in PATHS depend on these positions.
+    """
     s = scale
     im = np.full((H * s, W * s, 3), (62, 96, 30), np.uint8)
 
     def box(x0, y0, x1, y1, col):
+        """Fill the rectangle from (x0, y0) up to, but not including, (x1, y1)."""
         cv2.rectangle(im, (int(x0 * s), int(y0 * s)), (int(x1 * s) - 1, int(y1 * s) - 1), col, -1)
 
     def trace(*pts):
+        """Draw a copper track through the given points."""
         cv2.polylines(im, [np.int32([(x * s, y * s) for x, y in pts])], False, (84, 132, 52), 3 * s, cv2.LINE_AA)
     for i in range(6):
         x = 86 + i * 12
@@ -70,6 +117,10 @@ def sample_scene(scale=1, missing=False):
     return im
 
 
+# The animations that show how to draw a mark with the mouse. Demos._path() plays them.
+# The points are positions on the sample board, in animation pixels: the Distance path runs
+# across the chip, the Circle path from the centre of a pad to its edge, the calibrate path
+# along 10 mm of the ruler.
 # name -> (kind, mouse path). "drag" holds the button down; "click" clicks each corner.
 PATHS = {
     "Distance": ("drag", [(78, 56), (154, 56)]),
@@ -83,15 +134,21 @@ PATHS = {
 
 
 def _ease(x):
+    """Return x, limited to 0..1, on a curve that starts and ends slowly. It makes a movement look natural."""
     x = min(1.0, max(0.0, x))
     return x * x * (3 - 2 * x)
 
 
 def _wave(t):
+    """Return a value that goes smoothly from 0 up to 1 and back to 0 while t goes from 0 to 1.
+
+    An animation that moves a slider uses it, so the loop has no jump at its end.
+    """
     return 0.5 - 0.5 * math.cos(2 * math.pi * t)
 
 
 def _label(im, text, pos="bottom"):
+    """Draw a caption on a dark box into the frame im, in the centre at the bottom or the top. Changes im."""
     (w, h), _ = cv2.getTextSize(text, FONT, 0.42, 1)
     y = H - 8 if pos == "bottom" else 16
     x = (W - w) // 2
@@ -100,6 +157,10 @@ def _label(im, text, pos="bottom"):
 
 
 def _cursor(im, p, down=False):
+    """Draw a mouse pointer with its tip at p into the frame im. Changes im.
+
+    down adds a ring round the tip, which stands for "the button is pressed".
+    """
     x, y = int(p[0]), int(p[1])
     if down:
         cv2.circle(im, (x, y), 9, (63, 210, 255), 2, cv2.LINE_AA)
@@ -110,14 +171,43 @@ def _cursor(im, p, down=False):
 
 
 def _view(im, scale, cx, cy):
+    """Return a W x H frame that looks at the picture im, like the app window looks at the camera picture.
+
+    scale   frame pixels per pixel of im.
+    cx, cy  the point of im that comes in the centre of the frame.
+
+    The zoom, pan, fit and actual-size animations use it. Places outside im are dark.
+    """
     m = np.float32([[scale, 0, W / 2 - cx * scale], [0, scale, H / 2 - cy * scale]])
     return cv2.warpAffine(im, m, (W, H), flags=cv2.INTER_LINEAR, borderValue=(11, 9, 7))
 
 
 class Demos:
-    """Draws animation frames with the app's own image and measuring functions."""
+    """Draws animation frames with the app's own image and measuring functions.
+
+    The animations can run on two kinds of pictures:
+    - the sample board (use_sample), with default settings, and
+    - the user's own camera picture and settings (use_live), so a tip shows what a control
+      does to the picture the user sees right now.
+    Help._use_context() chooses between them before each animation starts.
+
+    Attributes
+        c         the "core" object with the functions and constants of microview/app.py.
+        sample    the three sample pictures, kept so use_sample() can put them back.
+        good      the picture most animations draw on, W x H.
+        bad       the picture of the part to check in compare animations, W x H.
+        big       the "good" picture at twice the size, for animations that zoom.
+        noise     fixed random noise for the "Noise averaging" animation. The seed is fixed,
+                  so the noise is the same in every frame and the picture does not flicker.
+        live      True while the user's own picture is in use.
+        adj       the adjustments an animation starts from.
+        ref_live  True when "good" is the user's reference picture.
+        unit, mmpp, color, cmp_mode   the unit, scale, mark colour and compare mode in use.
+        px        camera pixels per animation pixel (1 for the sample board).
+    """
 
     def __init__(self, core):
+        """Draw the sample pictures once and start with the sample board. core: see the class text."""
         self.c = core
         self.good, self.bad = sample_scene(), sample_scene(missing=True)
         self.big = cv2.resize(sample_scene(4), (W * 2, H * 2), interpolation=cv2.INTER_AREA)
@@ -132,13 +222,25 @@ class Demos:
         self.unit, self.mmpp, self.px, self.color, self.cmp_mode = "mm", MM, 1.0, YELLOW, "Off"
 
     def use_live(self, img, adj, ref, unit, mmpp, color):
-        """Show the user's own picture. img has no adjustments yet; they are applied from adj."""
+        """Show the user's own picture. img has no adjustments yet; they are applied from adj.
+
+        img    the picture to animate (BGR, any size).
+        adj    the adjustments the animations start from.
+        ref    the reference picture for compare animations, or None. It is used only when
+               it has the size of img.
+        unit, mmpp, color   the unit, the scale (mm per camera pixel, or None) and the mark
+               colour of the app, so marks in an animation show the user's real sizes.
+        """
         self.use_sample()
+        # An animation frame has a fixed shape (W : H). Cut the largest part of that shape
+        # out of the middle of the picture: (cw, ch) is its size and (x, y) its corner. Then
+        # shrink that part to the frame size. The picture is not squeezed.
         h, w = img.shape[:2]
         cw, ch = (w, round(w * H / W)) if w * H <= h * W else (round(h * W / H), h)
         x, y = (w - cw) // 2, (h - ch) // 2
 
         def small(im, k=1):
+            """Return the middle part of im, shrunk to k times the frame size."""
             return cv2.resize(im[y:y + ch, x:x + cw], (W * k, H * k), interpolation=cv2.INTER_AREA)
         self.live, self.adj, self.unit, self.color = True, adj, unit, color
         self.good = self.bad = small(img)
@@ -149,15 +251,33 @@ class Demos:
             self.good, self.ref_live = small(ref), True
 
     def _marks(self, im, marks, unit=None, mmpp=0):
-        """Draw marks with their labels beside the shape, so the drawing stays visible."""
+        """Draw marks with their labels beside the shape, so the drawing stays visible.
+
+        im     the frame to draw on. It is not changed.
+        marks  marks like those of the app, with their points in animation pixels.
+        unit   a unit to use in place of the one in use.
+        mmpp   a scale to use in place of the one in use. None means "not calibrated".
+               0, the default, means "not given", because None already has a meaning.
+
+        Returns a new frame. In the app a label sits on its shape. An animation frame is
+        small, and the label would hide the shape, so here the label goes above the shape,
+        or below it when there is no room above.
+        """
         c = self.c
         unit, mmpp = unit or self.unit, self.mmpp if mmpp == 0 else mmpp
         items = []
+        # Each mark goes through primitives() twice. The shapes come from the points in
+        # animation pixels. The label text comes from the same points in camera pixels
+        # ("real"), so the numbers are the sizes on the user's real picture.
         for m in marks:
             real = {**m, "pts": [(a * self.px, b * self.px) for a, b in m["pts"]]}
             words = [p[2] for p in c.primitives(real, mmpp, unit) if p[0] == "text" and p[2]]
             shapes = [p for p in c.primitives(m, mmpp, unit) if p[0] != "text"]
             items.append((self.color, shapes))
+            # Place the label. (tw, th) is about half the size of the text box, estimated from
+            # the number of letters and lines. top and low are the upper and lower edge of the
+            # shape (a circle reaches its radius r beyond its two points). cx keeps the box
+            # inside the frame. A mark without shapes (a Note) keeps its text at its point.
             if words:
                 r = math.dist(*m["pts"]) if m["type"] == "Circle" else 0
                 xs, ys = [a for a, _ in m["pts"]], [b for _, b in m["pts"]]
@@ -170,6 +290,15 @@ class Demos:
         return c.burn(im, c.render_overlay((W, H), items))
 
     def _path(self, name, t):
+        """Return the frame at time t of an animation that draws a mark with the mouse. name is a key of PATHS.
+
+        Until t = 0.62 the pointer moves along the path and the mark grows with it. After
+        that the finished mark stays in view until the loop starts again.
+        """
+        # seg is the position on the path, counted in segments: 1.5 is half way along the
+        # second segment. i is the segment and k the eased position inside it. The factor
+        # 1.25 lets the pointer reach each corner a little early and wait there, like a hand does.
+        # cur is the pointer position.
         kind, path = PATHS[name]
         seg = min(t / 0.62, 1) * (len(path) - 1)
         i = min(int(seg), len(path) - 2)
@@ -177,6 +306,9 @@ class Demos:
         cur = tuple(a + (b - a) * k for a, b in zip(path[i], path[i + 1]))
         done = t >= 0.62
         im = self.good.copy()
+        # A drag shows the mark from the start point to the pointer. A click path shows the
+        # corners reached so far plus the pointer. A calibration is drawn as a Distance. It
+        # shows pixels during the drag and millimetres once the length is "typed".
         kindname = "Distance" if name == "calibrate" else name
         pts = [path[0], cur] if kind == "drag" else path[:i + 1] + [cur]
         mark = {"type": kindname, "pts": list(path) if done else pts, "text": "Part here" if done else ""}
@@ -196,11 +328,25 @@ class Demos:
         return im
 
     def frame(self, name, t):
-        """Animation `name` at time t (0..1) as a W x H BGR picture."""
+        """Animation `name` at time t (0..1) as a W x H BGR picture.
+
+        name  the animation: the third value of an entry in TIPS, or the last value of a
+              step in TOUR. Raises KeyError for a name that is not known.
+        t     the time inside one loop.
+
+        The function is one long list of cases, one for each animation or group of like
+        animations. Each case builds its frame and returns it. The cases use the real
+        functions of the app through self.c wherever they can.
+        Call use_sample() or use_live() first to choose the picture.
+        """
+        # c: the app's functions.  g: the picture to draw on.  wv: 0 -> 1 -> 0 over the loop.
+        # base: the adjustments to start from.
         c, g, wv = self.c, self.good, _wave(t)
         base = self.adj
         if name in PATHS:
             return self._path(name, t)
+        # ---- the sliders of the Image tab: move one adjustment up and down over its range.
+        # The Sharpen animation starts from a blurred sample board, so there is something to sharpen.
         ranges = {"brightness": (-0.35, 0.35), "contrast": (0.4, 2.2), "gamma": (0.4, 2.4), "saturation": (0, 2.6),
                   "sharpen": (0, 3), "clahe": (0, 6)}
         if name in ranges:
@@ -210,11 +356,15 @@ class Demos:
             im = c.adjust(src, {**base, name: v}).copy()    # adjust may return its input
             _label(im, f"{v:.2f}   (yours: {self.adj[name]:.2f})" if self.live else f"{v:.2f}")
             return im
+        # ---- noise averaging: the same noise, from strong to almost gone
         if name == "denoise":
             im = np.clip(g + self.noise * (1 - 0.92 * wv), 0, 255).astype(np.uint8)
             im = c.adjust(im, base).copy()
             _label(im, "Less noise" if wv > 0.5 else "Noisy")
             return im
+        # ---- white balance. On the user's picture: before and after "Auto". On the sample
+        # board: give the board a yellow tint first, then correct it from a spot on the white
+        # ruler. For "Pick white" a pointer moves to that spot and clicks.
         if name == "autowhite" and self.live:
             fixed = t > 0.5
             im = c.adjust(g, {**base, "wb": c.white_balance(g)} if fixed else base).copy()
@@ -229,11 +379,14 @@ class Demos:
                 _cursor(im, (120 + 80 * k, 60 + 78 * k), 0.5 < t < 0.65)
             _label(im, "Whites look white" if fixed else "Yellow tint", "top")
             return im
+        # ---- view styles: show each mode in turn
         if name == "modes":
             mode = c.MODES[int(t * len(c.MODES)) % len(c.MODES)]
             im = c.adjust(g, {**base, "mode": mode}).copy()
             _label(im, mode + ("  (yours)" if self.live and mode == self.adj["mode"] else ""))
             return im
+        # ---- focus peaking and the focus meter: blur the picture, bring it into focus, blur
+        # it again. sharp goes 0 -> 1 -> 0. The meter is drawn here in the colours of the app.
         if name in ("peaking", "focus"):
             sharp = 1 - abs(2 * t - 1)
             im = cv2.GaussianBlur(g, (0, 0), 0.05 + 4 * (1 - sharp)) if sharp < 0.95 else g.copy()
@@ -246,6 +399,9 @@ class Demos:
                 cv2.rectangle(im, (42, 10), (42 + int(176 * max(0.06, sharp)), 22), col, -1)
                 _label(im, "Longest bar = sharpest" if sharp > 0.85 else "Turn the focus wheel")
             return im
+        # ---- the view: zoom, pan, fit and actual size. These look at the picture of twice
+        # the size (self.big), so a zoomed frame stays sharp. That is why the scales are
+        # halved and the centre points doubled.
         if name == "zoom":
             z = 1 + 1.6 * wv
             im = _view(self.big, z / 2, 2 * (130 - 14 * wv), 2 * (73 - 15 * wv))
@@ -266,6 +422,8 @@ class Demos:
             im = _view(self.big, *((0.36, W, H) if t < 0.5 else (1, 230, 116)))
             _label(im, "Fitted" if t < 0.5 else "1 camera pixel = 1 screen pixel")
             return im
+        # ---- rotate, mirror, flip: "before", then "after". A rotated picture is upright, so
+        # it is shrunk to the frame height and put in the middle of a dark frame.
         if name in ("Rotate", "Mirror", "Flip"):
             if t < 0.45:
                 im = g.copy()
@@ -278,6 +436,9 @@ class Demos:
                 im = cv2.flip(g, 1 if name == "Mirror" else 0)
             _label(im, "Before" if t < 0.45 else name)
             return im
+        # ---- guides: the picture without the guide, then with it. The scale for guides() is
+        # per animation pixel: the scale per camera pixel times the camera pixels per
+        # animation pixel. It stays None when the user's picture is not calibrated.
         if name in ("bar", "cross", "grid"):
             im = g.copy()
             if name == "bar" and not self.live:   # hide the ruler so the scale bar is easy to see
@@ -286,6 +447,7 @@ class Demos:
                 it = c.guides((0, 0, W, H), (W, H), self.mmpp and self.mmpp * self.px, self.unit, {name: True})
                 im = c.burn(im, c.render_overlay((W, H), [(ACC, it)]))
             return im
+        # ---- note: the pointer moves to a spot and clicks, then the text appears letter by letter
         if name == "Note":
             im = g.copy()
             k = _ease(t / 0.35)
@@ -295,6 +457,8 @@ class Demos:
                                        word[:max(1, int((t - 0.45) / 0.3 * len(word)))]}])
             _cursor(im, (60 + 90 * k, 60 + 42 * k), 0.35 < t < 0.5)
             return im
+        # ---- undo, clear, copy and mark colours: two marks, and what the button does to them.
+        # The colour animation changes self.color for one frame only and then puts it back.
         if name in ("undo", "clear", "copy", "colours"):
             marks = [{"type": "Distance", "pts": [(78, 56), (154, 56)]},
                      {"type": "Rectangle", "pts": [(178, 48), (226, 74)]}]
@@ -310,9 +474,13 @@ class Demos:
             if name == "copy" and t > 0.45:
                 _label(im, "Copied: paste into a spreadsheet")
             return im
+        # ---- units: one distance, shown in each unit in turn
         if name == "units":
             u = list(c.UNITS)[int(t * 4) % 4]
             return self._marks(g, [{"type": "Distance", "pts": [(78, 56), (154, 56)]}], unit=u)
+        # ---- snapshot and snapshot timer. "at" is the time of the shot. Before it, the timer
+        # counts 3, 2, 1. At the shot the frame flashes white. After it, the picture shrinks
+        # into the bottom left corner, like a new picture that goes into the gallery.
         if name in ("snap", "timer"):
             im = g.copy()
             at = 0.3 if name == "snap" else 0.66
@@ -331,6 +499,8 @@ class Demos:
                 if k == 1:
                     _label(im, "Saved", "top")
             return im
+        # ---- record and freeze: the view moves from side to side like a live picture. Record
+        # adds a red dot that blinks and a running time. Freeze stops the movement at half time.
         if name in ("record", "freeze"):
             moving = name == "record" or t < 0.5
             im = _view(self.big, 0.62, 2 * (130 + 18 * math.sin(2 * math.pi * (t if moving else 0.5))), H)
@@ -341,6 +511,8 @@ class Demos:
             else:
                 _label(im, "Live" if moving else "Frozen: measure without shake")
             return im
+        # ---- time-lapse: up to eight small pictures appear one by one. A dot moves a step in
+        # each, to show that time passes between them.
         if name == "lapse":
             n = int(t * 8)
             im = cv2.convertScaleAbs(g, alpha=0.4)
@@ -351,6 +523,9 @@ class Demos:
                 im[y:y + 30, x:x + 54] = th
             _label(im, "One picture every few seconds")
             return im
+        # ---- focus stack: first only the left side is sharp, then only the right side, then
+        # the merged result. ramp goes from 0 at the left edge to 1 at the right edge and
+        # mixes the sharp picture with a blurred copy.
         if name == "stack":
             ramp = np.linspace(0, 1, W, dtype=np.float32)[None, :, None]
             bl = cv2.GaussianBlur(g, (0, 0), 3.5)
@@ -362,6 +537,9 @@ class Demos:
                 im = g.copy()
                 _label(im, "Merged: sharp everywhere")
             return im
+        # ---- compare: "good" is the reference and "bad" is the part to check. The compare
+        # animation shows the four modes in turn, a quarter of the loop each. In Split mode
+        # the split line moves.
         if name in ("compare", "blink", "reference"):
             if name == "reference":
                 im = (g if t < 0.5 else self.bad).copy()
@@ -374,11 +552,15 @@ class Demos:
                 im = c.compare(self.bad, g, mode, 0.25 + 0.6 * ((t * 4) % 1) if mode == "Split" else 0.5).copy()
             _label(im, mode)
             return im
+        # ---- the compare slider: move the amount up and down, in the user's own compare mode
+        # when the user has a reference and that mode has an amount.
         if name == "cmp_pos":
             mode = self.cmp_mode if self.ref_live and self.cmp_mode in ("Blend", "Difference") else "Split"
             im = c.compare(self.bad, g, mode, 0.1 + 0.85 * wv).copy()
             _label(im, "Reference | this part" if mode == "Split" else mode)
             return im
+        # ---- inspection: the result stamps PASS, FAIL and CHECK in turn, or a small picture
+        # of the report page with three cards that appear one after the other.
         if name in ("pass", "report"):
             words = [("PASS", (105, 127, 29)), ("FAIL", (62, 54, 179)), ("CHECK", (40, 130, 190))]
             if name == "report":
@@ -396,6 +578,9 @@ class Demos:
             cv2.rectangle(im, (78, 4), (182, 30), col, -1)
             cv2.putText(im, word, (130 - 6 * len(word), 24), FONT, 0.65, (255, 255, 255), 2, cv2.LINE_AA)
             return im
+        # ---- histogram: the brightness goes up and down, and the histogram of the green
+        # channel is drawn over the lower part. The height is scaled to the fourth highest
+        # bar, so a few very high bars do not flatten the rest.
         if name == "hist":
             im = c.adjust(g, {**base, "brightness": -0.35 + 0.7 * wv}).copy()
             h = cv2.calcHist([im], [1], None, [64], [0, 256]).ravel()
@@ -408,11 +593,18 @@ class Demos:
         raise KeyError(name)
 
 
-YELLOW_BGR = (63, 210, 255)
+YELLOW_BGR = (63, 210, 255)               # the colour YELLOW in the blue, green, red order of OpenCV
 
 # ------------------------------------------------------------ tooltip texts
+# The key is the name the app gives a control in Help.tip(). For a button or a check box that
+# is the text on it. Other controls have a short name of their own, such as "focus_meter".
+# The same key finds the control for the tour (TOUR) and its section in the guide (anchor()).
+# A control whose key is not in this table gets no tip.
+# The animation is a name that Demos.frame() knows.
 # control -> (title, explanation, animation or None)
 TIPS = {
+    "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. Create, open, save or close a project here. File locations shows where the app keeps its files.", None),
+    "project_badge": ("Open project", "Green when a project is open. Click to see and manage its files.", None),
     "Snapshot": ("Snapshot  (S)", "Saves the picture you see now. Marks and the scale bar are included unless you turn "
                  "that off in the Capture tab.", "snap"),
     "Record": ("Record video  (V)", "Starts a video. Click again to stop and save it. Zoom in the app doesn't affect "
@@ -481,6 +673,9 @@ TIPS = {
     "Calibrate…": ("Calibrate", "Click this, drag along a ruler, then type the real length. Do it again whenever the "
                    "focus or stand height changes.", "calibrate"),
     "Remove": ("Remove calibration", "Deletes the calibration selected above.", None),
+    "Print calibration grid…": ("Print calibration grid", "Prints a page of 1 cm or 1 inch squares with fine ticks, "
+                                "to calibrate with when you have no ruler. Print it at 100% and check it with a "
+                                "ruler.", None),
     "units": ("Units", "Switch at any time. Existing measurements convert by themselves.", "units"),
     "Scale bar (needs calibration)": ("Scale bar", "Shows real size on screen and in saved pictures.", "bar"),
     "Crosshair": ("Crosshair  (C)", "Marks the exact centre, handy for lining parts up.", "cross"),
@@ -524,6 +719,11 @@ TIPS = {
                     "cmp_pos"),
 }
 
+# The steps of the guided tour, in the order shown.
+# The tab number is the position of the tab in the side panel (0 Image, 1 Measure, 2 Capture,
+# 3 Inspect, 4 Compare). The tour opens that tab before it points at the control. None is for
+# a control outside the tabs. The control is a key of TIPS, or "canvas" for the picture itself.
+# "Tour of the ... tab" in the Help menu plays only the steps with that tab number.
 # (tab number or None, control to point at, title, text, animation)
 TOUR = [
     (None, "canvas", "Welcome to Micro View", "This tour shows you everything the app can do. Use Next or the arrow keys, "
@@ -549,6 +749,8 @@ TOUR = [
      "is in focus.", "peaking"),
     (1, "Calibrate…", "Calibrate first", "To get real sizes, put a ruler under the lens. Click Calibrate, drag along a "
      "known length and type it in. Repeat this whenever the focus or stand height changes.", "calibrate"),
+    (1, "Print calibration grid…", "No ruler? Print a grid", "Click here to print a page of 1 cm or 1 inch squares "
+     "with fine ticks. Print it at 100% and check it with a ruler. Then calibrate on it as you would on a ruler.", None),
     (1, "Distance", "Measure a distance", "Pick Distance, hold the button on one edge and drag to the other. Hold Shift "
      "for a straight line.", "Distance"),
     (1, "Circle", "Circles and boxes", "For a circle, start in the centre and drag to the edge. For a rectangle, drag "
@@ -570,6 +772,8 @@ TOUR = [
      "view. Then swap in the part you want to check.", "reference"),
     (4, "compare_mode", "Spot the difference", "Split and Blend help you line the parts up. Difference and Blink show "
      "what changed.", "compare"),
+    (None, "Project", "Keep a job in a project", "A project is one file with your settings, calibrations, pictures and videos. Click Project to create or open one. The project you had open comes back when you start the "
+     "app, and the green badge at the top right shows its name.", None),
     (None, "Picture tips", "Picture tips", "Rest the mouse on any control for a tip like this, shown on your own live "
      "picture. Untick this box if you'd rather not see them.", "brightness"),
     (None, "Help", "Help when you need it", "Press F1 at any time. The guide opens at whatever the mouse is over or the "
@@ -587,7 +791,31 @@ RAW = {"brightness", "contrast", "gamma", "saturation", "sharpen", "clahe", "den
 
 # ------------------------------------------------------------ user interface
 class Help:
+    """The help of the app: tooltips with moving pictures, the guided tour, the Help menu and F1.
+
+    The app makes one Help object before it builds its window, and then calls tip() for each
+    control it creates. All methods run on the UI thread.
+
+    Attributes
+        app, root  the App object and its Tk root window.
+        demos      the Demos object that draws the animation frames.
+        zoom       the scale of the screen (1.0 at 96 dots per inch). Animations are
+                   enlarged by it, so they do not look tiny on a high-resolution screen.
+        targets    key -> the control with that key, for the tour and the Help menu.
+        tip_win    the tooltip window in view, or None.
+        tip_job    the Tk timer that is waiting to show a tooltip, or None.
+        steps, i   the steps of the running tour and the number of the step in view.
+                   steps is None when no tour runs.
+        card       the frame with the text of the tour step, or None.
+        edges      the four thin yellow frames that mark the control of the tour step.
+        tips_on    the Tk variable of the "Picture tips" check box.
+    """
+
     def __init__(self, app, core):
+        """Prepare the help. app is the App object. core holds the names of microview/app.py (see Demos).
+
+        The window does not exist yet at this point. Only app.root and app.cfg are used.
+        """
         self.app, self.root = app, app.root
         self.demos = Demos(core)
         self.zoom = max(1.0, self.root.winfo_fpixels("1i") / 96)
@@ -601,13 +829,24 @@ class Help:
 
     # ---- moving pictures
     def _picture(self, name, t):
+        """Return frame t of the animation name as a Tk picture, enlarged for the screen scale."""
         im = self.demos.frame(name, t)
         if self.zoom > 1:
             im = cv2.resize(im, None, fx=self.zoom, fy=self.zoom, interpolation=cv2.INTER_CUBIC)
         return ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(im, cv2.COLOR_BGR2RGB)))
 
     def _use_context(self, name):
-        """Animate the user's own picture and settings, where the animation allows it."""
+        """Animate the user's own picture and settings, where the animation allows it.
+
+        name is the animation that is going to play. The sample board stays in use when:
+        - the animation needs something that is on the board (ON_SAMPLE),
+        - there is no camera picture yet, or it is black,
+        - a compare animation is asked for and the user has set no reference.
+        An animation in RAW gets the picture from before the adjustments, together with the
+        user's adjustments, and applies them itself. So "Brightness" moves from the user's
+        own setting. The other animations get the adjusted picture and neutral adjustments.
+        An opened picture that is shown without adjustments is animated with neutral ones too.
+        """
         d, a = self.demos, self.app
         compare = name in ("compare", "blink", "cmp_pos")
         d.use_sample()
@@ -624,7 +863,12 @@ class Help:
         d.cmp_mode = a.cmp.get()
 
     def situation(self, key):
-        """One line about how things stand right now, or an empty string."""
+        """One line about how things stand right now, or an empty string.
+
+        key is the key of the control in TIPS. The line is shown in yellow at the bottom of
+        the tooltip. It tells the user the present value of a slider, or why a control does
+        not do what it normally does (for example: not calibrated, so sizes show in pixels).
+        """
         a, e = self.app, self.app.eng
         c = a.cfg["cals"].get(a.cal.get())
         if key in e.adj and key in a.sliders:
@@ -655,7 +899,16 @@ class Help:
         return ""
 
     def _animate(self, label, name, n=0):
-        """Loop one animation on a label until that label is gone."""
+        """Loop one animation on a label until that label is gone.
+
+        label  the Tk label that shows the picture.
+        name   the animation.
+        n      the frame counter. The function plans its own next call with n + 1.
+
+        The loop needs no stop call. It ends by itself when the tooltip or the tour card
+        that holds the label is destroyed. The picture is kept in label.photo, or Tk
+        shows nothing.
+        """
         if not label.winfo_exists():
             return
         label.photo = self._picture(name, n % 60 / 60)      # 60 steps of 70 ms: about 4 s
@@ -663,6 +916,7 @@ class Help:
         label.after(70, self._animate, label, name, n + 1)
 
     def _cancel(self, job):
+        """Cancel a Tk timer. It is not an error when the timer has run already or the window is gone."""
         try:
             self.root.after_cancel(job)
         except (tk.TclError, ValueError):
@@ -670,6 +924,17 @@ class Help:
 
     # ---- tooltips
     def tip(self, widget, key, register=True):
+        """Give a control its tooltip. The app calls this for every control it makes.
+
+        widget    the control.
+        key       its key in TIPS. A key that is not in TIPS is ignored: no tip.
+        register  False for an extra widget of the same control (the name above a slider,
+                  each picture of the gallery). Such a widget shows the tip, but the tour
+                  keeps pointing at the main widget.
+
+        The key is also stored on the widget as help_key, where topic() finds it for F1.
+        The mouse bindings are added to the ones the widget already has (add="+").
+        """
         if key not in TIPS:
             return
         widget.help_key = key
@@ -680,11 +945,16 @@ class Help:
             widget.bind(ev, lambda e: self.hide_tip(), add="+")
 
     def _arm(self, widget, key):
+        """The mouse came onto a control: show its tip after 0.6 s, unless the mouse leaves first.
+
+        No tip is planned while tips are switched off or a tour runs.
+        """
         self.hide_tip()
         if self.tips_on.get() and self.steps is None:
             self.tip_job = self.root.after(600, self.show_tip, widget, key)
 
     def hide_tip(self):
+        """Remove the tooltip in view, and cancel one that is waiting to show."""
         if self.tip_job:
             self._cancel(self.tip_job)
         if self.tip_win:
@@ -692,6 +962,15 @@ class Help:
         self.tip_job = self.tip_win = None
 
     def show_tip(self, widget, key):
+        """Show the tooltip of a control now.
+
+        The tip is a small window without a title bar that stays on top. It is built while
+        hidden, so its size is known before it gets its place. The place:
+        - for a control in the side panel: to the left of the panel, so the tip never covers
+          the controls the user is working with,
+        - for other controls: below the control, or above it when there is no room below.
+        Last, the position is limited so the whole tip is on the screen.
+        """
         self.hide_tip()
         if not widget.winfo_exists():
             return
@@ -720,6 +999,14 @@ class Help:
         win.deiconify()
 
     def _content(self, body, title, text, demo, now=""):
+        """Fill a tip or a tour card: the title, the animation, the text and the line about the present state.
+
+        body  the frame to fill.
+        demo  the name of the animation, or None for no animation.
+        now   the line from situation(), or "" for none.
+
+        The text is wrapped at the width of the animation, so all cards have one width.
+        """
         width = int(W * self.zoom)
         tk.Label(body, text=title, bg=CARD, fg=ACC, font=("Segoe UI Semibold", 11), anchor="w",
                  wraplength=width, justify="left").pack(fill="x")
@@ -737,10 +1024,18 @@ class Help:
     # ---- tour
     @property
     def touring(self):
+        """True while a tour runs."""
         return self.steps is not None
 
     def start(self, tab=None):
-        """Full tour, or only the steps for one tab."""
+        """Full tour, or only the steps for one tab.
+
+        tab  the number of a tab in the side panel, or None for the full tour.
+
+        Leaves full screen first, because the tour points at controls that full screen
+        hides. It also notes in the settings that the tour has run, so the app does not
+        start it by itself at the next launch.
+        """
         self.end()
         if self.app.is_full:
             self.app.fullscreen()
@@ -749,6 +1044,10 @@ class Help:
         self._show()
 
     def go(self, d):
+        """Move d steps in the tour: 1 for Next, -1 for Back. Going past the last step ends the tour.
+
+        The Left and Right keys also call this. It does nothing when no tour runs.
+        """
         if not self.touring:
             return
         self.i += d
@@ -758,20 +1057,29 @@ class Help:
         self._show()
 
     def end(self):
+        """End the tour and remove its card and frame. Safe to call when no tour runs."""
         self.steps = None
         self._clear()
 
     def _clear(self):
+        """Remove the card and the yellow frame of the tour step in view."""
         for w in [self.card, *self.edges]:
             if w is not None:
                 w.destroy()
         self.card, self.edges = None, []
 
     def _target(self):
+        """Return the control that the tour step in view points at."""
         key = self.steps[self.i][1]
         return self.app.cv if key == "canvas" else self.targets[key]
 
     def _show(self):
+        """Build the tour step in view: open its tab, then make the yellow frame and the card.
+
+        The card and the frame are plain frames placed over the main window, not windows of
+        their own. So the app stays usable during the tour, and they move with the window.
+        _place() gives them their positions.
+        """
         self.hide_tip()
         self._clear()
         tab, _, title, text, demo = self.steps[self.i]
@@ -800,18 +1108,32 @@ class Help:
         self._place()
 
     def _moved(self, e):
+        """The main window moved or changed size: hide the tooltip and put the tour card in place again.
+
+        Tk sends this event for every widget inside the window too. Only the event of the
+        window itself counts.
+        """
         if e.widget is self.root:
             self.hide_tip()
             if self.touring:
                 self.root.after_idle(self._place)
 
     def _place(self):
-        """Put the yellow frame round the control, and the card next to it."""
+        """Put the yellow frame round the control, and the card next to it.
+
+        All positions are in pixels inside the main window. The position of the control on
+        the screen, minus the position of the window on the screen, gives that.
+        """
         if not self.touring or self.card is None:
             return
+        # update_idletasks() lets Tk finish its layout, so the sizes below are right. It can
+        # also run other waiting work that ends the tour, so the card is checked again after it.
         self.root.update_idletasks()
         if self.card is None:
             return
+        # (x0, y0)-(x1, y1) is the box of the frame: the control plus a margin m. The frame
+        # is four thin bars of width b: top, bottom, left and right. For the canvas the
+        # margin is negative, so the bars lie just inside the picture area.
         t, r = self._target(), self.root
         x, y = t.winfo_rootx() - r.winfo_rootx(), t.winfo_rooty() - r.winfo_rooty()
         w, h, m, b = t.winfo_width(), t.winfo_height(), 4, 3
@@ -822,6 +1144,9 @@ class Help:
                                                     (x0 - b, y0, b, y1 - y0), (x1, y0, b, y1 - y0))):
             e.place(x=ex, y=ey, width=ew, height=eh)
             e.lift()
+        # The place of the card: in the middle of the picture for a canvas step, to the left
+        # of the side panel for a control in the panel, above a control in the lower half of
+        # the window, and below a control in the upper half. Then it is limited to the window.
         cw, ch, rw, rh = self.card.winfo_reqwidth(), self.card.winfo_reqheight(), r.winfo_width(), r.winfo_height()
         side = self.app.side
         if t is self.app.cv:
@@ -837,6 +1162,7 @@ class Help:
 
     # ---- menu
     def menu(self):
+        """Show the Help menu under the Help button: the guide, the full tour, the tour of the open tab, shortcuts."""
         m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground="#1d7f69", activeforeground="#ffffff", bd=0)
         tab = self.app.side.index("current")
         m.add_command(label="Guide with pictures", command=self.open_guide)
@@ -847,7 +1173,18 @@ class Help:
         m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
     def topic(self):
-        """Guide section that fits what the user is doing: tour step, control under the mouse, tool, then tab."""
+        """Guide section that fits what the user is doing: tour step, control under the mouse, tool, then tab.
+
+        Returns the id of a section in docs/guide.html. The search, in order:
+        1. The control of the tour step in view.
+        2. The widget under the mouse, then its parents one by one, until one has a
+           help_key. On the row of tab names of the side panel: the tab under the mouse.
+        3. With the mouse over the picture or over nothing special: a one-time mouse job, a
+           running time-lapse or focus stack, or the chosen tool.
+        4. Over the picture with no tool in use: opened pictures, or "status" when the
+           camera is not connected, or else the start section.
+        5. Anywhere else: the section of the tab that is open.
+        """
         a, side = self.app, self.app.side
         if self.touring and self.steps[self.i][1] != "canvas":
             return anchor(self.steps[self.i][1])
@@ -883,21 +1220,29 @@ class Help:
         return "tab-" + side.tab("current", "text").lower()
 
     def open_guide(self, topic=""):
-        """Open the guide in the browser, at one section when given."""
+        """Open the guide in the browser, at one section when given.
+
+        topic  the id of a section in the guide, or "" for the top of the guide.
+
+        To open one section, the function writes a very small page in the temporary folder.
+        That page sends the browser on to the guide with "#section" at the end of the
+        address. It also has a normal link, for a browser that does not follow by itself.
+        """
         self.hide_tip()
         if not GUIDE.exists():
             messagebox.showerror("Micro View", f"The guide is missing. It should be here:\n\n{GUIDE}")
             return
         target = GUIDE
-        if topic:                         # Windows drops "#section" when opening a file, so go through a tiny page
+        if topic:                         # the system drops "#section" when opening a file, so go through a tiny page
             target = Path(tempfile.gettempdir()) / "micro_view_help.html"
             target.write_text(f'<!doctype html><meta charset="utf-8"><title>Micro View help</title>'
                               f'<meta http-equiv="refresh" content="0;url={GUIDE.as_uri()}#{topic}">'
                               f'<a href="{GUIDE.as_uri()}#{topic}">Open the guide</a>', "utf-8")
         try:
-            os.startfile(target)
+            paths.open_path(target)
         except OSError as e:
             messagebox.showerror("Micro View", f"Could not open the guide: {e}")
 
     def f1(self):
+        """The F1 key: open the guide at the section that fits what the user is doing."""
         self.open_guide(self.topic())

@@ -1,0 +1,96 @@
+"""Tests for the file locations (microview/paths.py).
+
+Each test points the standard data folder at a temporary folder, so the real settings of
+the person who runs the tests are never read or changed.
+
+Author: David Libby
+"""
+import json
+import os
+import sys
+
+import pytest
+
+from microview import paths
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """A clean standard data folder in a temporary place, with no MICROVIEW_HOME."""
+    monkeypatch.delenv(paths.ENV_HOME, raising=False)
+    monkeypatch.setattr(paths, "default_data_dir", lambda: tmp_path / "standard")
+    monkeypatch.setattr(paths, "OLD_SETTINGS", tmp_path / "program" / "microscope_settings.json")
+    return tmp_path
+
+
+def test_standard_data_folder_is_in_the_user_profile_not_the_program_folder(monkeypatch):
+    monkeypatch.delenv(paths.ENV_HOME, raising=False)
+    folder = paths.default_data_dir()
+    assert folder.name == "MicroView"
+    assert paths.PROGRAM_DIR not in folder.parents
+    if os.name == "nt":
+        assert folder.parent == type(folder)(os.environ["APPDATA"])
+    elif sys.platform == "darwin":
+        assert folder.parent.name == "Application Support"
+
+
+def test_settings_and_log_are_in_the_data_folder(home):
+    assert paths.settings_file() == home / "standard" / "settings.json"
+    assert paths.log_file() == home / "standard" / "microview.log"
+
+
+def test_environment_variable_overrules_the_data_folder(home, monkeypatch):
+    monkeypatch.setenv(paths.ENV_HOME, str(home / "portable"))
+    assert paths.data_dir() == home / "portable"
+    assert paths.data_dir_fixed()
+
+
+def test_move_copies_the_settings_and_leaves_a_pointer(home):
+    (home / "standard").mkdir()
+    (home / "standard" / "settings.json").write_text('{"unit": "in"}', "utf-8")
+    paths.move_data_dir(home / "elsewhere")
+    assert paths.data_dir() == home / "elsewhere"
+    assert json.loads(paths.settings_file().read_text("utf-8")) == {"unit": "in"}
+    paths.move_data_dir(home / "standard")                 # back to the standard folder: no pointer needed
+    assert not (home / "standard" / paths.POINTER_NAME).exists()
+    assert paths.data_dir() == home / "standard"
+
+
+def test_move_does_not_replace_settings_that_are_already_there(home):
+    (home / "standard").mkdir()
+    (home / "standard" / "settings.json").write_text("old", "utf-8")
+    (home / "elsewhere").mkdir()
+    (home / "elsewhere" / "settings.json").write_text("kept", "utf-8")
+    paths.move_data_dir(home / "elsewhere")
+    assert paths.settings_file().read_text("utf-8") == "kept"
+
+
+def test_a_pointer_to_a_missing_folder_is_ignored(home):
+    (home / "standard").mkdir()
+    (home / "standard" / paths.POINTER_NAME).write_text(json.dumps({"data": str(home / "gone")}), "utf-8")
+    assert paths.data_dir() == home / "standard"
+    (home / "standard" / paths.POINTER_NAME).write_text("not json", "utf-8")
+    assert paths.data_dir() == home / "standard"
+
+
+def test_migrate_copies_old_settings_once(home):
+    old = paths.OLD_SETTINGS
+    old.parent.mkdir()
+    old.write_text('{"cal": "Metric"}', "utf-8")
+    assert paths.migrate() is True
+    assert json.loads(paths.settings_file().read_text("utf-8")) == {"cal": "Metric"}
+    assert old.exists()                                    # copied, not moved
+    paths.settings_file().write_text('{"cal": "New"}', "utf-8")
+    assert paths.migrate() is False                        # never over settings that exist
+    assert json.loads(paths.settings_file().read_text("utf-8")) == {"cal": "New"}
+
+
+def test_migrate_without_old_settings_does_nothing(home):
+    assert paths.migrate() is False
+    assert not paths.settings_file().exists()
+
+
+def test_default_capture_and_project_folders_are_named_after_the_app():
+    assert paths.default_captures().name == "MicroView"
+    assert paths.default_projects().name == "MicroView"
+    assert paths.default_captures() != paths.default_projects()

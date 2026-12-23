@@ -1,0 +1,46 @@
+[project]
+name = "microview"
+description = "An app to view, measure and inspect parts with a USB microscope"
+readme = "README.md"
+license = { file = "LICENSE" }
+authors = [{ name = "David Libby" }]
+requires-python = ">=3.12"
+dynamic = ["version"]
+dependencies = ["opencv-python-headless", "numpy", "pillow"]
+keywords = ["microscope", "usb", "measurement", "inspection", "tkinter"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Image Processing",
+]
+
+[project.urls]
+Homepage = "https://github.com/Jellono/MicroView"
+Issues = "https://github.com/Jellono/MicroView/issues"
+Changelog = "https://github.com/Jellono/MicroView/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["microview"]
+
+[tool.setuptools.dynamic]
+version = { attr = "microview.__version__" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

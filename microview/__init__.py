@@ -1,0 +1,17 @@
+"""Micro View - an app to view, measure and inspect parts with a USB microscope.
+
+The package has four modules:
+    app          the main window, the camera and engine threads, and all tools
+    help         tooltips with moving pictures, the guided tour and the Help menu
+    project      project files: one SQLite file with the settings and all captures
+    calibration  printable calibration grids, written as PDF
+    paths        where the app keeps its files, and how it opens a file in another program
+
+Start the app with the file microview.pyw in the folder above this one, or with
+"python -m microview".
+
+Author: David Libby
+"""
+
+__version__ = "1.2.0"
+__author__ = "David Libby"
