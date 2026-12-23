@@ -28,6 +28,10 @@ Then double-click `microscope.pyw`. A tour starts the first time you run it.
 
 ## Microscope
 
+![Illustration of the round digital microscope, front and side](help/img/scope.svg)
+
+*Illustration, not to scale.*
+
 Built for a round 3.56" 500x digital microscope (USB ID `349C:3601`, shown by Windows as "HD video"). Choose **PC Camera** on the microscope's own screen when you plug it in.
 
 You can pick another camera in the Capture tab, but other models have not been tested. Developed on Windows 11 with Python 3.13.
