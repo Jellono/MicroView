@@ -12,6 +12,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 ## Contents
 
 - [Features](#features)
+- [Requirements](#requirements)
 - [Install](#install)
 - [Start the app](#start-the-app)
 - [Microscope](#microscope)
@@ -39,9 +40,45 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 
 ![Measuring a distance](docs/img/Distance.gif)
 
+## Requirements
+
+### All systems
+
+| Item | Requirement |
+|---|---|
+| Python | Version 3.12 or later, with Tkinter |
+| Python packages | `opencv-python-headless`, `numpy`, `pillow` (installed from `requirements.txt`) |
+| Microscope | A USB microscope that the system shows as a camera (UVC). See [Microscope](#microscope). |
+| USB | One free USB port. Connect the microscope directly, not through a hub. |
+| Screen | 1440 x 900 or larger is recommended |
+| Disk space | About 150 MB for Python packages, plus space for your pictures and videos |
+
+### Windows (tested)
+
+- Windows 10 or Windows 11, 64-bit.
+- Python from [python.org](https://www.python.org/downloads/). This installer includes Tkinter.
+- A PDF program, to print the calibration grids. Microsoft Edge is sufficient.
+- No driver is necessary. Windows shows the microscope as the camera "HD video".
+
+### Linux (not tested)
+
+- A desktop with X11 or Wayland.
+- Tkinter for your Python. On Debian and Ubuntu: `sudo apt install python3-tk`
+- Permission to use the camera. On most systems your user must be in the `video` group: `sudo usermod -aG video $USER`, then log out and in again.
+- `xdg-open`, to open folders, reports and the guide. Most desktops have it.
+- CUPS (`lp`), to print the calibration grids directly. Without it, open the PDF and print from the viewer.
+
+### macOS (not tested)
+
+- macOS 12 or later.
+- Python from [python.org](https://www.python.org/downloads/). This installer includes Tkinter. The Python of Homebrew needs `brew install python-tk`.
+- Permission to use the camera. macOS asks at the first start. You can change it in **System Settings > Privacy & Security > Camera**.
+
+GitHub runs the automated tests on Windows, Linux and macOS. Those tests open no window and use no camera. Only Windows was used with a real microscope. See [macOS and Linux](#macos-and-linux) for known limits.
+
 ## Install
 
-You need Python 3.12 or later with Tkinter (included in the python.org installer). Windows is the tested system. See [macOS and Linux](#macos-and-linux) for the others.
+First make sure that your computer meets the [requirements](#requirements).
 
 ```
 git clone https://github.com/Jellono/MicroView.git
@@ -60,6 +97,10 @@ python -m microview
 A tour starts the first time you run the app. Press F1 at any time for help.
 
 ## Microscope
+
+<img src="docs/img/my_microscope.jpg" alt="The round digital microscope on a printed calibration grid" width="420">
+
+*The author's microscope on a printed Micro View calibration grid. Its own screen shows the grid lines under the lens.*
 
 ![Illustration of the round digital microscope, front and side](docs/img/scope.svg)
 
@@ -108,10 +149,10 @@ For a portable copy, set the environment variable `MICROVIEW_HOME` to a folder. 
 
 ## macOS and Linux
 
-The app has code for macOS and Linux, but it has **not been tested** on them. Windows is the only tested system.
+The app has code for macOS and Linux, but it has **not been tested** on them with a microscope. Windows is the only tested system. The [requirements](#requirements) list what each system needs.
 
 - Settings and log go to `~/Library/Application Support/MicroView` (macOS) or `~/.config/MicroView` (Linux).
-- Linux: install Tk if your Python does not have it, for example `sudo apt install python3-tk`. "Auto" finds the microscope by its USB ID.
+- Linux: "Auto" finds the microscope by its USB ID.
 - macOS: the system asks for permission to use the camera at the first start. The camera list shows "Camera 0" to "Camera 3", because macOS gives no names. "Auto" uses the first camera.
 - The buttons and fonts can look different from the pictures in the guide.
 

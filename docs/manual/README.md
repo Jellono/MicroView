@@ -26,7 +26,24 @@ This manual shows you how to use Micro View with a USB microscope. The pictures 
 
 ## 1. Install and start
 
-You need Python 3.12 or later. Windows is the tested system.
+<img src="../img/my_microscope.jpg" alt="The microscope on a printed calibration grid" width="360" align="right">
+
+**What you need**
+
+| System | Requirement |
+|---|---|
+| All | Python 3.12 or later with Tkinter, a USB microscope, a free USB port |
+| Windows (tested) | Windows 10 or 11. Python from python.org. |
+| Linux (not tested) | `python3-tk`, and your user in the `video` group |
+| macOS (not tested) | macOS 12 or later. Python from python.org. Permission to use the camera. |
+
+The [main page](../../README.md#requirements) has the full list.
+
+The picture shows the microscope on a printed calibration grid.
+
+<br clear="right">
+
+**Steps**
 
 1. Download or clone this repository.
 2. Open a terminal in the `MicroView` folder.

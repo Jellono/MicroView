@@ -9,6 +9,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **File locations** (Project > File locations…): see, open and change the folders for captures, projects, and the settings and log.
 - **User manual** with pictures in `docs/manual`.
+- Requirements for Windows, Linux and macOS in the README, and a photo of the microscope.
 - The environment variable `MICROVIEW_HOME` sets the folder for the settings and the log, for a portable copy.
 - First support for macOS and Linux: camera selection, opening and printing files, mouse wheel and right-click. Not yet tested on those systems.
 
