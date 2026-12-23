@@ -3,6 +3,20 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] - 2026-12-23
+
+### Added
+
+- **Snap to edges** (Measure tab): the ends of a Distance jump to the nearest sharp edge along the line.
+- **Tolerance check**: with a nominal size and a tolerance, each new Distance shows OK in green or OUT in red. The inspection log gets the result.
+- **Count objects**: finds the separate objects in the picture and outlines each one with its area.
+- **Save marks / Load marks**: use the marks of one part again on the next part.
+- **Lens correction**: the app finds the bend of the lens from the printed calibration grid and straightens the picture.
+- **Height map** (Capture tab): after a focus stack, shows which areas of the part are high and which are low.
+- **Read code** (Inspect tab): reads a QR code or a barcode into the Part box.
+- **Report as PDF**: the inspection report as a PDF file, six parts on a page.
+- **Highlight** compare mode and a **difference alarm** (Compare tab): the app marks what differs from the reference in red, shows the difference in percent, and warns above a limit.
+
 ## [1.4.0] - 2026-12-23
 
 ### Added
@@ -71,6 +85,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - First release: live view, image adjustments, calibrated measuring, capture, inspection log and compare, with a guided tour, animated tips and F1 help.
 
+[1.5.0]: https://github.com/Jellono/MicroView/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/Jellono/MicroView/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/Jellono/MicroView/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/Jellono/MicroView/compare/v1.1.0...v1.2.0

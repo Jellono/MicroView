@@ -1,0 +1,386 @@
+"""Image analysis for Micro View: edges, objects, lens correction, codes, differences, reports.
+
+Author: David Libby
+
+Each function here takes pictures or numbers and returns pictures or numbers. None of
+them knows about the window, so each one can be tested alone (see tests/test_analysis.py).
+Pictures are numpy arrays in the BGR colour order of OpenCV.
+
+Contents:
+    snap_distance     move the ends of a measured line onto the nearest sharp edges
+    find_objects      find the separate objects in a picture, for counting and sizing
+    lens_maps, correct_points, estimate_lens
+                      correct the bend of straight lines that a cheap lens makes
+    height_picture    turn the frame numbers of a focus stack into a coloured height map
+    read_code         read a QR code or a barcode
+    difference, highlight
+                      find where a part differs from the reference part
+    pdf_report        write the inspection report as a PDF file
+"""
+import math
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+
+def grey(img):
+    """Return img as a grey picture. A grey picture is returned as it is."""
+    return cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+
+
+# ------------------------------------------------------------ edge snap
+def snap_distance(img, a, b, reach=14, width=7, min_step=12):
+    """Move the two ends of a measured line onto the nearest sharp edges.
+
+    img       the picture.
+    a, b      the ends of the line, as (x, y) in image pixels.
+    reach     how far an end can move along the line, in pixels, in each direction.
+    width     the edge is searched in a band of this many pixels across the line, which
+              makes the result steady on a noisy picture.
+    min_step  the smallest change of brightness (0 to 255) that counts as an edge.
+
+    Returns (a, b), each moved or as it was. An end moves only along the line, so the
+    direction of the measurement does not change. An end with no clear edge in reach stays.
+
+    How: for each end, read the brightness along the line from "reach" before the end to
+    "reach" after it. The edge is where the brightness changes fastest. A parabola through
+    the strongest change and its two neighbours gives the place to a part of a pixel.
+    """
+    g = grey(img).astype(np.float32)
+    length = math.dist(a, b)
+    if length < 2:
+        return a, b
+    ux, uy = (b[0] - a[0]) / length, (b[1] - a[1]) / length
+    out = []
+    # The second end must not cross the first, so its search stops at the middle of the line.
+    for (px, py), limit in ((a, length / 2), (b, length / 2)):
+        r = min(reach, max(2, int(limit)))
+        t = np.arange(-r, r + 1, dtype=np.float32)
+        profile = np.zeros(len(t), np.float32)
+        for off in np.linspace(-(width - 1) / 2, (width - 1) / 2, width):
+            xs = (px + ux * t - uy * off).astype(np.float32)[None]
+            ys = (py + uy * t + ux * off).astype(np.float32)[None]
+            profile += cv2.remap(g, xs, ys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)[0]
+        profile /= width
+        step = np.abs(np.convolve(profile, [1, 0, -1], "valid"))      # change over 2 pixels, at t[1:-1]
+        i = int(step.argmax())
+        if step[i] < min_step:
+            out.append((px, py))
+            continue
+        shift = float(t[i + 1])
+        if 0 < i < len(step) - 1:                                    # the parabola through three values
+            l, c, rr = step[i - 1], step[i], step[i + 1]
+            if l + rr - 2 * c:
+                shift += 0.5 * float(l - rr) / float(l + rr - 2 * c)
+        out.append((px + ux * shift, py + uy * shift))
+    return out[0], out[1]
+
+
+# ------------------------------------------------------------ count objects
+def find_objects(img, min_area=40, max_count=300):
+    """Find the separate objects in a picture: particles, holes, drops, solder balls.
+
+    img        the picture.
+    min_area   objects smaller than this many pixels are noise and are left out.
+    max_count  at most this many objects are returned, the largest first.
+
+    Returns (outlines, bright). "outlines" is a list of outlines, each a list of (x, y)
+    corners in image pixels. "bright" is True when the objects are brighter than the
+    background.
+
+    How: the picture is split into dark and bright at the level that separates the two
+    best (the Otsu method). The smaller of the two parts is taken as the objects, the
+    larger as the background. Objects that touch each other count as one.
+    """
+    g = cv2.GaussianBlur(grey(img), (5, 5), 0)
+    _, mask = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    bright = cv2.countNonZero(mask) * 2 < mask.size
+    if not bright:
+        mask = cv2.bitwise_not(mask)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    found, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    found = sorted((c for c in found if cv2.contourArea(c) >= min_area), key=cv2.contourArea, reverse=True)
+    outlines = []
+    for c in found[:max_count]:
+        # Fewer corners make the mark light to draw. The allowed error is 1 % of the outline length.
+        c = cv2.approxPolyDP(c, max(0.6, 0.01 * cv2.arcLength(c, True)), True)
+        if len(c) >= 3:
+            outlines.append([(float(p[0][0]), float(p[0][1])) for p in c])
+    return outlines, bright
+
+
+# ------------------------------------------------------------ lens correction
+# The model: a point at the distance r from the centre of the picture moves to the
+# distance r * (1 + k * r * r). r is 1 at the corners of the picture. k is the one
+# number that describes the lens: 0 for a perfect lens, positive when straight lines
+# bend toward the centre (barrel shape), negative for the opposite (cushion shape).
+def correct_points(pts, size, k):
+    """Return the corrected places of points of the camera picture.
+
+    pts   an array of (x, y) rows.
+    size  (width, height) of the picture.
+    k     the lens number.
+    """
+    w, h = size
+    c = np.array([(w - 1) / 2, (h - 1) / 2], np.float32)
+    v = (np.asarray(pts, np.float32) - c) / (math.hypot(w, h) / 2)
+    return c + v * (1 + k * (v * v).sum(axis=1, keepdims=True)) * (math.hypot(w, h) / 2)
+
+
+def lens_maps(size, k):
+    """Return the two maps for cv2.remap that correct a camera picture of the given size.
+
+    For each pixel of the corrected picture, the maps give the place in the camera picture
+    to take the colour from. That is the model backwards, which has no formula. So the
+    place is found by repeated steps; six steps are exact enough for any real lens.
+    """
+    w, h = size
+    half = math.hypot(w, h) / 2
+    ux = (np.arange(w, dtype=np.float32) - (w - 1) / 2) / half
+    uy = (np.arange(h, dtype=np.float32) - (h - 1) / 2) / half
+    ux, uy = np.meshgrid(ux, uy)
+    vx, vy = ux.copy(), uy.copy()
+    for _ in range(6):
+        f = 1 + k * (vx * vx + vy * vy)
+        vx, vy = ux / f, uy / f
+    return vx * half + (w - 1) / 2, vy * half + (h - 1) / 2
+
+
+def _lines(g):
+    """Return the long edge lines of a grey picture, each as an array of (x, y) points.
+
+    Edge points are split into "nearly upright" and "nearly level" by the direction of the
+    brightness change. Inside one group, the points that touch form one line. Crossing
+    lines of a grid belong to different groups, so they do not join. Where two lines
+    cross, each one has a gap. The gap is closed along the direction of the line, over
+    15 % of the picture, so the pieces of one printed line count as one line.
+    """
+    g = cv2.GaussianBlur(g, (5, 5), 0)
+    edges = cv2.Canny(g, 40, 110)
+    gx, gy = cv2.Sobel(g, cv2.CV_32F, 1, 0), cv2.Sobel(g, cv2.CV_32F, 0, 1)
+    h, w = g.shape
+    lines = []
+    tall, wide = np.ones((int(0.15 * h) | 1, 3), np.uint8), np.ones((3, int(0.15 * w) | 1), np.uint8)
+    # A printed line has two edges: dark to bright on one side, bright to dark on the other.
+    # The sign of the brightness change keeps the two apart, so each edge is a line of its own.
+    for mask, kernel, along in (((edges > 0) & (gx > 2 * np.abs(gy)), tall, 1),
+                                ((edges > 0) & (-gx > 2 * np.abs(gy)), tall, 1),
+                                ((edges > 0) & (gy > 2 * np.abs(gx)), wide, 0),
+                                ((edges > 0) & (-gy > 2 * np.abs(gx)), wide, 0)):
+        joined = cv2.dilate(mask.astype(np.uint8), kernel)           # close the small gaps at crossings
+        n, labels, stats, _ = cv2.connectedComponentsWithStats(joined)
+        labels[~mask] = 0                                            # keep only real edge points
+        for i in range(1, n):
+            length = stats[i, cv2.CC_STAT_HEIGHT if along else cv2.CC_STAT_WIDTH]
+            across = stats[i, cv2.CC_STAT_WIDTH if along else cv2.CC_STAT_HEIGHT]
+            if length < 0.3 * (h if along else w) or across > 0.12 * length + 12:
+                continue
+            ys, xs = np.nonzero(labels == i)
+            if len(xs) >= 40:
+                step = max(1, len(xs) // 400)
+                lines.append(np.column_stack([xs, ys])[::step].astype(np.float32))
+    return lines
+
+
+def _bend(lines, size, k):
+    """Return how far the lines are from straight after correction with k: the mean distance in pixels."""
+    total = 0.0
+    for pts in lines:
+        p = correct_points(pts, size, k)
+        p = p - p.mean(axis=0)
+        # The smallest singular value is the spread of the points across their best straight line.
+        total += float(np.linalg.svd(p, compute_uv=False)[-1]) / math.sqrt(len(p))
+    return total / len(lines)
+
+
+def estimate_lens(img):
+    """Find the lens number k from a picture of straight lines, such as the printed calibration grid.
+
+    Returns (k, lines, before, after): the lens number, how many long lines were used, and
+    how far the lines were from straight before and after the correction, in pixels.
+    Returns None when the picture has fewer than 4 long lines.
+
+    How: lines that are straight on the paper must be straight in the picture. The function
+    tries many values of k and keeps the one that makes the lines straightest.
+    """
+    g = grey(img)
+    full = g.shape[1]
+    if full > 960:                                # a smaller copy is faster and gives the same lens number
+        g = cv2.resize(g, (960, round(960 * g.shape[0] / full)), interpolation=cv2.INTER_AREA)
+    size, scale = g.shape[1::-1], full / g.shape[1]
+    lines = _lines(g)
+    if len(lines) < 4:
+        return None
+    ks = np.linspace(-0.4, 0.4, 41)
+    costs = [_bend(lines, size, k) for k in ks]
+    best = float(ks[int(np.argmin(costs))])
+    for width in (0.02, 0.004, 0.0008):                              # look closer around the best value, three times
+        ks = np.linspace(best - width, best + width, 11)
+        costs = [_bend(lines, size, k) for k in ks]
+        best = float(ks[int(np.argmin(costs))])
+    return round(best, 4), len(lines), _bend(lines, size, 0.0) * scale, _bend(lines, size, best) * scale
+
+
+# ------------------------------------------------------------ height map
+def height_picture(depth, count):
+    """Turn the frame numbers of a focus stack into a coloured height map.
+
+    depth  for each pixel, the number of the frame that was sharpest there (see focus_stack).
+           The user turns the focus from the bottom of the part to the top, so a higher
+           number means a higher place on the part.
+    count  how many frames the stack has.
+
+    Returns a BGR picture: blue is low, red is high. The numbers are smoothed first, because
+    single pixels jump between frames where the part has little detail.
+    """
+    d = cv2.medianBlur(depth.astype(np.uint8), 9)
+    d = cv2.GaussianBlur(d.astype(np.float32), (0, 0), 6)
+    d = np.clip(d * (255.0 / max(1, count - 1)), 0, 255).astype(np.uint8)
+    return cv2.applyColorMap(d, cv2.COLORMAP_TURBO)
+
+
+# ------------------------------------------------------------ codes
+def read_code(img):
+    """Read a QR code or a barcode in the picture. Return its text, or "" when none is found.
+
+    The QR reader goes first. The barcode reader reads the common product and industry
+    codes (EAN, UPC, Code 128, Code 39 and others). An OpenCV build without a barcode
+    reader gives QR codes only.
+    """
+    try:
+        text = cv2.QRCodeDetector().detectAndDecode(img)[0]
+    except cv2.error:
+        text = ""
+    if text:
+        return text
+    try:
+        found = cv2.barcode.BarcodeDetector().detectAndDecode(img)
+    except (cv2.error, AttributeError):
+        return ""
+    # Different OpenCV versions return the texts in a different place of the result.
+    for part in found:
+        if isinstance(part, str) and part:
+            return part
+        if isinstance(part, (list, tuple)) and part and isinstance(part[0], str) and part[0]:
+            return part[0]
+    return ""
+
+
+# ------------------------------------------------------------ difference to the reference
+def difference(img, ref, level=30):
+    """Compare a part with the reference part.
+
+    img, ref  two pictures of one size.
+    level     how much the brightness must differ (0 to 255) to count.
+
+    Returns (percent, mask): the part of the picture that differs, in percent, and a small
+    mask (320 pixels wide, 255 where the pictures differ). Small differences from noise and
+    from a position that is off by a pixel are removed first.
+    """
+    w = 320
+    h = max(8, round(w * img.shape[0] / img.shape[1]))
+    a, b = (cv2.GaussianBlur(cv2.resize(grey(p), (w, h), interpolation=cv2.INTER_AREA), (5, 5), 0) for p in (img, ref))
+    mask = (cv2.absdiff(a, b) > level).astype(np.uint8) * 255
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    return 100.0 * cv2.countNonZero(mask) / mask.size, mask
+
+
+def highlight(img, ref, level=30):
+    """Return img with the areas that differ from ref marked in red, with a red outline."""
+    _, mask = difference(img, ref, level)
+    mask = cv2.resize(mask, img.shape[1::-1], interpolation=cv2.INTER_NEAREST)
+    out = img.copy()
+    red = np.zeros_like(img)
+    red[:] = (40, 40, 255)
+    hit = mask > 0
+    out[hit] = cv2.addWeighted(img, 0.45, red, 0.55, 0)[hit]
+    found, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    cv2.drawContours(out, found, -1, (40, 40, 255), max(2, img.shape[1] // 600))
+    return out
+
+
+# ------------------------------------------------------------ PDF report
+def _font(size, bold=False):
+    """Return a font of the given size: Segoe UI on Windows, DejaVu on Linux, else the Pillow font."""
+    for name in (("segoeuib.ttf", "DejaVuSans-Bold.ttf", "Arial Bold.ttf") if bold
+                 else ("segoeui.ttf", "DejaVuSans.ttf", "Arial.ttf")):
+        try:
+            return ImageFont.truetype(name, size)
+        except OSError:
+            continue
+    return ImageFont.load_default(size)
+
+
+def _wrap(draw, text, font, width, lines):
+    """Break text into at most "lines" lines that fit the width. The last line ends with … when text is left."""
+    out, line = [], ""
+    for word in " ".join(text.split()).split(" "):
+        trial = f"{line} {word}".strip()
+        if draw.textlength(trial, font=font) <= width or not line:
+            line = trial
+        else:
+            out.append(line)
+            line = word
+    out.append(line)
+    if len(out) > lines:
+        out = out[:lines]
+        while out[-1] and draw.textlength(out[-1] + "…", font=font) > width:
+            out[-1] = out[-1][:-1]
+        out[-1] += "…"
+    return [ln for ln in out if ln]
+
+
+def pdf_report(rows, folder, out, title="Inspection report"):
+    """Write the inspection report as a PDF file.
+
+    rows    the lines of the inspection log, oldest first: dicts with the keys "time",
+            "part", "result", "notes" and "picture" (a file name in folder).
+    folder  the folder of the pictures.
+    out     the path of the PDF file to write.
+
+    The report is A4, upright, with six parts on a page, newest first. Each page is a
+    picture inside the PDF, so the text cannot be selected or searched. A picture that
+    is missing or cannot be read leaves an empty box. Returns the number of pages.
+    """
+    folder = Path(folder)
+    W, H, M = 1240, 1754, 70                      # A4 at 150 dots per inch, and the page margin
+    colour = {"PASS": "#167a5f", "FAIL": "#b3262f"}
+    big, head, text, small = _font(40, True), _font(24, True), _font(20), _font(17)
+    n = {k: sum(r["result"] == k for r in rows) for k in ("PASS", "FAIL", "CHECK")}
+    rows = list(reversed(rows))
+    pages = []
+    cw, ch, top = (W - 2 * M - 40) // 2, 490, 200  # the size of one card, and where the cards start
+    for first in range(0, max(1, len(rows)), 6):
+        page = Image.new("RGB", (W, H), "#ffffff")
+        d = ImageDraw.Draw(page)
+        d.text((M, M), title, fill="#1b2328", font=big)
+        d.text((M, M + 58), f"{len(rows)} inspected: {n['PASS']} pass, {n['FAIL']} fail, {n['CHECK']} to check",
+               fill="#4a5a64", font=text)
+        d.line((M, M + 100, W - M, M + 100), fill="#cfd8dd", width=2)
+        for i, r in enumerate(rows[first:first + 6]):
+            x, y = M + (i % 2) * (cw + 40), top + (i // 2) * (ch + 20)
+            d.rectangle((x, y, x + cw, y + ch), outline="#cfd8dd", width=2)
+            box = (cw - 24, 290)
+            try:
+                with Image.open(folder / r["picture"]) as im:
+                    im = im.convert("RGB")
+                    im.thumbnail(box, Image.LANCZOS)
+                    page.paste(im, (x + 12 + (box[0] - im.width) // 2, y + 12 + (box[1] - im.height) // 2))
+            except (OSError, ValueError):
+                d.rectangle((x + 12, y + 12, x + 12 + box[0], y + 12 + box[1]), fill="#eef2f4")
+            ty = y + 12 + box[1] + 12
+            for ln in _wrap(d, r["part"], head, cw - 24, 1):
+                d.text((x + 12, ty), ln, fill="#1b2328", font=head)
+            ty += 36
+            d.text((x + 12, ty), r["result"], fill=colour.get(r["result"], "#8a6100"), font=head)
+            d.text((x + 12 + d.textlength(r["result"] + "  ", font=head), ty + 5), r["time"], fill="#4a5a64", font=small)
+            ty += 38
+            for ln in _wrap(d, r.get("notes", ""), text, cw - 24, 3):
+                d.text((x + 12, ty), ln, fill="#1b2328", font=text)
+                ty += 26
+        d.text((M, H - M), f"Page {len(pages) + 1} of {max(1, math.ceil(len(rows) / 6))}", fill="#4a5a64", font=small)
+        pages.append(page)
+    pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=150)
+    return len(pages)

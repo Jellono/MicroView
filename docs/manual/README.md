@@ -2,7 +2,7 @@
 
 This manual shows you how to use Micro View with a USB microscope. The pictures of the parts come from the [sample project](../../Sample%20Project) in this repository.
 
-**Version 1.4** · Author: David Libby
+**Version 1.5** · Author: David Libby
 
 ![The Micro View main window](img/main_window.png)
 
@@ -237,6 +237,56 @@ The two pages are also in the [`calibration`](../../calibration) folder.
 | **Arrow** and **Note** | Arrow: drag toward the detail, then type a label. Note: click a spot and type. | ![Arrow and Note](img/sample_24_arrow_and_note.jpg) |
 | **Pan** (<kbd>P</kbd>) | Drag to move the picture when you are zoomed in. | |
 
+### Snap to edges
+
+Tick **Snap to edges**. The ends of a new Distance then jump to the nearest sharp edge along the line. You do not need to hit the edge exactly, and two people get the same result.
+
+### Check a size against a tolerance
+
+1. Calibrate the picture.
+2. Type the size the part must have in **Nominal**.
+3. Type the allowed difference in the **±** box.
+4. Draw a Distance.
+
+The mark shows **OK** in green, or **OUT** in red with the difference. When you log a result on the Inspect tab, the notes get the number of measurements inside the tolerance. Empty the Nominal box to stop the check.
+
+![A size inside the tolerance and a size outside it](img/tolerance.jpg)
+
+### Count objects
+
+Click **Count objects**. The app freezes the picture, finds the separate objects and outlines each one with its area. The status line shows the number and the mean area. **Copy values** copies the list for a spreadsheet.
+
+![Eight objects, each with its area](img/count_objects.jpg)
+
+- The objects must be clearly darker or brighter than the background.
+- Objects that touch count as one object.
+- At most 300 objects are marked, the largest first.
+
+### Use the same marks on the next part
+
+1. Put the marks on a good part.
+2. Click **Save marks…** and give the file a name.
+3. Put the next part below the lens.
+4. Click **Load marks…** and select the file.
+5. Move the part until the marks fit.
+
+Each mark measures the new part, and a tolerance is checked again.
+
+### Correct the lens
+
+A cheap lens bends straight lines near the edge of the picture. Sizes near the edge are then wrong.
+
+1. Print a calibration grid.
+2. Put the grid below the lens, in focus. The lines must go across the full picture.
+3. Click **Correct lens from grid**.
+4. Calibrate again.
+
+The app finds the bend and straightens the live picture from then on. **Lens correction off** shows the picture as the camera gives it.
+
+![The grid before and after the lens correction](img/lens_correction.jpg)
+
+*The pictures of this section show drawn test scenes, not real parts.*
+
 ### Guides
 
 The guides help you judge size and position. The picture shows all three.
@@ -293,6 +343,14 @@ A tall part is never sharp from bottom to top in one picture. A focus stack merg
 
 ![A focus stack from the sample project](img/sample_32_focus_stack.jpg)
 
+### Height map
+
+After a focus stack, click **Show height map**. The map shows which areas of the part are high (red) and which are low (blue).
+
+![A height map: the left side is low, the right side is high](img/height_map.jpg)
+
+The map shows the order of the heights, not a size in millimetres. Turn the focus from the bottom of the part to the top, or the colours are the wrong way round.
+
 ### Stitching
 
 The microscope sees only a few millimetres. Stitching joins many views into one large picture of the part.
@@ -335,6 +393,10 @@ Each result saves a snapshot and adds a line to `inspection_log.csv`. The file o
 
 Click **Create and open report** to make a page with each logged part, its picture and its result. You can print the page from the browser.
 
+Click **Report as PDF** to get the same report as a PDF file, with six parts on a page.
+
+**Read the part name from a code.** Put the QR code or barcode of the part below the lens, in focus. Click **Read code from picture**. The text of the code goes into the Part box.
+
 <br clear="right">
 
 | | |
@@ -364,6 +426,16 @@ The slider moves the split line, or sets the strength of the blend or the differ
 | ![Split](img/sample_29_compare_split.jpg) **Split.** Reference on one side, live picture on the other. | ![Blend](img/sample_30_compare_blend.jpg) **Blend.** Both pictures, one over the other. | ![Difference](img/sample_31_compare_difference.jpg) **Difference.** Only what is not the same shows bright. |
 
 *In the sample project, a mirrored view takes the place of the second part.*
+
+### Highlight and the difference alarm
+
+Select **Highlight** to mark the areas that differ from the reference in red. The slider sets the sensitivity.
+
+![A missing part, marked in red](img/compare_highlight.jpg)
+
+Below the slider, the app shows how much of the picture differs from the reference, in percent. Type a limit in **Alarm above**. Above the limit, the value turns red and shows **ALARM**. Each result that you log gets the value in its notes.
+
+Line the part up with the reference first. A part that is shifted differs everywhere.
 
 ---
 

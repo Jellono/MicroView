@@ -548,7 +548,7 @@ class Demos:
                 im = (g if t < 0.5 else self.bad).copy()
                 _label(im, "1. Known good part = reference" if t < 0.5 else "2. Swap in the part to check")
                 return im
-            mode = c.COMPARE[1:][min(3, int(t * 4))] if name == "compare" else "Split"
+            mode = c.COMPARE[1:][min(4, int(t * 5))] if name == "compare" else "Split"
             if mode == "Blink":
                 im = (g if int(t * 24) % 2 else self.bad).copy()
             else:
@@ -703,9 +703,28 @@ TIPS = {
                          "slow changes such as corrosion or drying.", "lapse"),
     "Start focus stack": ("Focus stack", "Start, turn the focus slowly from the bottom of the part to the top, then "
                           "finish. Keep the part still.", "stack"),
+    "Show height map": ("Height map", "After a focus stack: shows which areas of the part are high (red) and which "
+                        "are low (blue).", None),
     "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
                         "then finish. The map in the corner shows what you have so far.", None),
 
+    "Snap to edges": ("Snap to edges", "The ends of a Distance jump to the nearest sharp edge along the line. Two "
+                      "people then get the same result.", None),
+    "nominal": ("Nominal size", "The size the part must have, in the unit you chose. Each new Distance then shows OK in "
+                "green or OUT in red. Leave it empty for no check.", None),
+    "tolerance": ("Tolerance", "How far the size can be from the nominal size, plus or minus.", None),
+    "Count objects": ("Count objects", "Finds the separate objects in the picture, such as particles or holes, and "
+                      "outlines each one with its area. Copy values gives the list.", None),
+    "Save marks…": ("Save marks", "Saves the marks of this picture in a file, to use them again on the next part.", None),
+    "Load marks…": ("Load marks", "Puts saved marks on this picture. Each mark measures this part again.", None),
+    "Correct lens from grid": ("Lens correction", "A cheap lens bends straight lines near the edge. Show the printed "
+                               "calibration grid, in focus, and click. The app then straightens the picture.", None),
+    "Lens correction off": ("Lens correction off", "Shows the picture as the camera gives it.", None),
+    "Read code from picture": ("Read code", "Reads a QR code or a barcode in the picture and puts its text in the Part "
+                               "box.", None),
+    "Report as PDF": ("PDF report", "Makes the report as a PDF file with six parts on a page, and opens it.", None),
+    "alarm": ("Difference alarm", "With a reference set, the app measures how much of the picture differs from it. "
+              "Above this limit the value turns red, and the result log gets a note.", None),
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
     "PASS": ("PASS", "Logs a good part and saves its picture.", "pass"),
@@ -718,7 +737,7 @@ TIPS = {
                          "part you want to check.", "reference"),
     "Load…": ("Load a reference", "Uses a saved picture of a good part.", None),
     "Clear": ("Clear the reference", "Switches comparing off.", None),
-    "compare_mode": ("Compare style", "Line the parts up in Split or Blend first. Then Difference and Blink make "
+    "compare_mode": ("Compare style", "Line the parts up in Split or Blend first. Highlight marks what differs in red. Difference and Blink make "
                      "changes jump out.", "compare"),
     "compare_pos": ("Compare amount", "Moves the split line, or sets how strong the blend or difference is.",
                     "cmp_pos"),

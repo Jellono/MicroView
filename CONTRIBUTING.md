@@ -53,6 +53,7 @@ python -m microview
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
 | `microview/calibration.py` | Calibration grid PDFs |
+| `microview/analysis.py` | Image analysis: edge snap, object count, lens correction, code reader, difference, PDF report |
 | `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
 | `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |

@@ -79,7 +79,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import __version__, calibration, paths, themes
+from . import __version__, analysis, calibration, paths, themes
 from . import help as help_module
 from . import stitch as stitch_module
 from .help import Help
@@ -109,7 +109,9 @@ DEFAULT_ADJ = dict(brightness=0.0, contrast=1.0, gamma=1.0, saturation=1.0, shar
                    denoise=0.0, clahe=0.0, wb=[1.0, 1.0, 1.0], mode="Normal",
                    peaking=False, peak_level=40.0)
 MODES = ["Normal", "Greyscale", "Negative", "False colour", "Edges", "Red only", "Green only", "Blue only"]
-COMPARE = ["Off", "Split", "Blend", "Difference", "Blink"]
+COMPARE = ["Off", "Split", "Blend", "Difference", "Highlight", "Blink"]
+# The colours of a measurement with a tolerance: inside it, and outside it.
+TOL_OK, TOL_OUT = "#3ddc84", "#ff4d4d"
 
 
 # The mouse events that mean "right-click". A Mac mouse sends button 2 for it, and a Mac
@@ -342,6 +344,7 @@ def compare(img, ref, mode, pos):
           Split       the place of the split line. The reference is on the left of the yellow line.
           Blend       the share of the reference in the mix.
           Difference  the strength: the difference is shown 1 to 5 times stronger.
+          Highlight   the sensitivity: the areas that differ are marked in red.
           Blink       not used. The two pictures take turns, half a second each.
 
     Returns img itself when there is no reference, the mode is "Off", or the two pictures do not
@@ -358,6 +361,8 @@ def compare(img, ref, mode, pos):
         return cv2.addWeighted(ref, pos, img, 1 - pos, 0)
     if mode == "Difference":
         return cv2.convertScaleAbs(cv2.absdiff(img, ref), alpha=1 + 4 * pos)
+    if mode == "Highlight":
+        return analysis.highlight(img, ref, 60 - 50 * pos)
     return ref if int(time.time() * 2) % 2 else img
 
 
@@ -391,10 +396,12 @@ def white_balance(img, xy=None):
     return [round(float(v), 3) for v in np.clip(m.mean() / m, 0.3, 3.0)]
 
 
-def focus_stack(frames):
+def focus_stack(frames, with_depth=False):
     """Merge frames taken at different focus heights into one all-sharp image.
 
-    frames  two or more raw camera frames of the same size (BGR, no orientation, no adjustments).
+    frames      two or more raw camera frames of the same size (BGR, no orientation, no adjustments).
+    with_depth  True returns (picture, depth). "depth" holds, for each pixel, the number of
+                the frame that was sharpest there. The height map is made from it.
 
     Returns one picture of the same size. This is slow, so the app runs it on the file-work thread.
 
@@ -438,11 +445,11 @@ def focus_stack(frames):
         g = cv2.GaussianBlur(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY), (3, 3), 0)
         e = cv2.GaussianBlur(np.abs(cv2.Laplacian(g, cv2.CV_32F)), (0, 0), 5)
         if best is None:
-            best, out = e, im.copy()
+            best, out, depth = e, im.copy(), np.zeros((h, w), np.uint8)
         else:
             mask = e > best
-            out[mask], best[mask] = im[mask], e[mask]
-    return out
+            out[mask], best[mask], depth[mask] = im[mask], e[mask], i
+    return (out, depth) if with_depth else out
 
 
 # ------------------------------------------------------------ measuring
@@ -481,11 +488,26 @@ def fmt_area(px2, mmpp, unit):
     return f"{px2:.0f} px²" if not mmpp else f"{px2 * (mmpp / UNITS[unit]) ** 2:.4g} {unit}²"
 
 
+def tolerance(a, mmpp):
+    """Check a Distance mark against its tolerance.
+
+    A mark has a tolerance when it has the key "tol": (nominal, allowed difference), both in
+    millimetres. Returns (inside, difference in mm), or None when the mark has no tolerance
+    or the picture is not calibrated.
+    """
+    tol = a.get("tol")
+    if not tol or not mmpp or a["type"] != "Distance" or len(a["pts"]) < 2:
+        return None
+    diff = math.dist(a["pts"][0], a["pts"][-1]) * mmpp - tol[0]
+    return abs(diff) <= tol[1] + 1e-9, diff
+
+
 def primitives(a, mmpp, unit):
     """Shapes for one annotation, in image pixels; shared by screen and saved files.
 
     a     one mark: a dict with "type" (a tool name from TOOLS), "pts" (its points in image
-          pixels), "color", and "text" for an Arrow or a Note.
+          pixels), "color", "text" for an Arrow or a Note, and "tol" for a Distance with a
+          tolerance (see tolerance()).
     mmpp  millimetres per pixel, or None when not calibrated. Sizes then show in pixels.
     unit  a key of UNITS.
 
@@ -512,7 +534,10 @@ def primitives(a, mmpp, unit):
     mid = ((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2)
     d = math.dist(p0, p1)
     if t == "Distance":
-        return [("line", [p0, p1]), ("cap", p0, p1), ("cap", p1, p0), ("text", mid, fmt_len(d, mmpp, unit))]
+        label, state = fmt_len(d, mmpp, unit), tolerance(a, mmpp)
+        if state:
+            label += "\nOK" if state[0] else f"\nOUT {state[1] / UNITS[unit]:+.3g} {unit}"
+        return [("line", [p0, p1]), ("cap", p0, p1), ("cap", p1, p0), ("text", mid, label)]
     if t == "Rectangle":
         w, h = abs(p1[0] - p0[0]), abs(p1[1] - p0[1])
         label = f"{fmt_len(w, mmpp, unit)} × {fmt_len(h, mmpp, unit)}\n{fmt_area(w * h, mmpp, unit)}"
@@ -897,6 +922,8 @@ class Engine(threading.Thread):
         self.cam, self.on_error = camera, on_error
         self.adj = dict(DEFAULT_ADJ)      # replaced, never modified, by the UI thread
         self.orient = (0, False)
+        self.lens, self.lens_cache = 0.0, None     # the lens number, and the remap maps made for it
+        self.diff = None                  # how much the picture differs from the reference, in percent
         self.still = None                 # frozen frame or opened picture
         self.still_adjust = True
         self.cmp_mode, self.cmp_pos, self.ref = "Off", 0.5, None
@@ -906,6 +933,23 @@ class Engine(threading.Thread):
         self.overlay = None
         self.rec_lock, self.writer = threading.Lock(), None
         self.quit = threading.Event()
+
+    def undistort(self, img):
+        """Return a raw camera frame with the lens correction applied. Without correction, img itself.
+
+        The engine corrects live frames. A picture that goes into "still" (a frozen frame, a
+        focus stack) must be corrected by the caller with this function, because the engine
+        cannot know if a still picture came from the camera or from a file.
+        The maps are made once for a frame size and lens number, and kept.
+        """
+        k = self.lens
+        if not k:
+            return img
+        key = (img.shape[:2], k)
+        cache = self.lens_cache
+        if cache is None or cache[0] != key:
+            cache = self.lens_cache = (key, *analysis.lens_maps(img.shape[1::-1], k))
+        return cv2.remap(img, cache[1], cache[2], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
 
     def touch(self):
         """Tell the engine that an input changed, so it makes the picture again. Called on the UI thread."""
@@ -951,6 +995,8 @@ class Engine(threading.Thread):
                         raw = cv2.convertScaleAbs(avg)
                     elif still is None:
                         avg = None
+                    if still is None:
+                        raw = self.undistort(raw)
                     # The fixed order of the stages: orientation, adjustments, compare. The focus
                     # score comes from the picture before adjustments, so sharpening or contrast
                     # cannot fake a better focus. The histogram reads every 4th pixel only.
@@ -961,6 +1007,9 @@ class Engine(threading.Thread):
                     self.hist = [cv2.calcHist([self.plain[::4, ::4]], [c], None, [64], [0, 256]).ravel()
                                  for c in range(3)]
                     self.out = compare(self.plain, self.ref, self.cmp_mode, self.cmp_pos)
+                    ref = self.ref
+                    self.diff = (analysis.difference(self.plain, ref)[0]
+                                 if ref is not None and ref.shape == self.plain.shape else None)
                     self.out_seq += 1
                 self._record()
                 failed = False
@@ -1125,6 +1174,8 @@ class App:
         self.eng = Engine(self.cam, lambda m: self.uiq.put(lambda: self.say(m, True)))
         self.eng.adj = dict(self.cfg["adj"])
         self.eng.orient = tuple(self.cfg["orient"])
+        self.eng.lens = float(self.cfg["lens"])
+        self.height = None                # (depth, frames) of the last focus stack, for the height map
         self.marks, self.live_marks = [], []
         self.draft = self.review = None
         self.review_mmpp = None
@@ -1190,7 +1241,8 @@ class App:
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
-                   tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT)
+                   tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
+                   snap=False, lens=0.0, alarm=2.0)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -1514,12 +1566,28 @@ class App:
                                value=col, variable=self.color, bd=3, takefocus=0)
             b.pack(side="left", padx=2)
             self.helper.tip(b, "colours")
+        self.snap_var = tk.BooleanVar(value=self.cfg["snap"])
+        self.check(f, "Snap to edges", self.snap_var)
+        tf = ttk.Frame(f)
+        tf.pack(anchor="w", pady=2)
+        self.nominal, self.tol = tk.StringVar(), tk.StringVar()
+        ttk.Label(tf, text="Nominal ").pack(side="left")
+        e = ttk.Entry(tf, textvariable=self.nominal, width=8)
+        e.pack(side="left")
+        self.helper.tip(e, "nominal")
+        ttk.Label(tf, text="  ±  ").pack(side="left")
+        e = ttk.Entry(tf, textvariable=self.tol, width=7)
+        e.pack(side="left")
+        self.helper.tip(e, "tolerance")
+        self.row(f, ("Count objects", self.count_objects), ("Save marks…", self.save_template),
+                 ("Load marks…", self.load_template))
         self.head(f, "Calibration")
         self.cal = tk.StringVar(value=self.cfg["cal"])
         self.cal_box = self.combo(f, self.cal, ["", *self.cfg["cals"]], self.mark_dirty, "cal_list")
         self.cal_box.pack(fill="x")
         self.row(f, ("Calibrate…", lambda: self.arm("calibrate")), ("Remove", self.remove_cal))
         self.row(f, ("Print calibration grid…", self.print_grid))
+        self.row(f, ("Correct lens from grid", self.lens_auto), ("Lens correction off", self.lens_off))
         self.cal_info = ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left")
         self.cal_info.pack(anchor="w", pady=2)
         uf = ttk.Frame(f)
@@ -1580,6 +1648,7 @@ class App:
                        "The sharp areas are merged into one picture.").pack(anchor="w")
         self.stack_btn = self.button(f, "Start focus stack", self.toggle_stack)
         self.stack_btn.pack(fill="x", pady=3)
+        self.row(f, ("Show height map", self.show_height))
         self.head(f, "Stitching")
         ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left",
                   text="For parts larger than the view: start, slowly slide the part below the lens, "
@@ -1594,6 +1663,7 @@ class App:
         e = ttk.Entry(f, textvariable=self.part)
         e.pack(fill="x")
         self.helper.tip(e, "part")
+        self.row(f, ("Read code from picture", self.read_code))
         self.head(f, "Notes")
         self.note = tk.Text(f, height=5, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                             font=("Segoe UI", 9))
@@ -1605,7 +1675,7 @@ class App:
         rf.pack(fill="x")
         for t, s in (("PASS", "Go.TButton"), ("FAIL", "Rec.TButton"), ("CHECK", "TButton")):
             self.button(rf, t, lambda t=t: self.verdict(t), s).pack(side="left", fill="x", expand=True, padx=1)
-        self.row(f, ("Create and open report", self.report))
+        self.row(f, ("Create and open report", self.report), ("Report as PDF", self.report_pdf))
         self.tally = ttk.Label(f, style="Dim.TLabel")
         self.tally.pack(anchor="w", pady=4)
         self.counts = {"PASS": 0, "FAIL": 0, "CHECK": 0}
@@ -1624,6 +1694,16 @@ class App:
         self.cmp_scale = ttk.Scale(f, from_=0, to=1, value=0.5, command=lambda v: self.sync_cmp(), takefocus=0)
         self.cmp_scale.pack(fill="x")
         self.helper.tip(self.cmp_scale, "compare_pos")
+        af = ttk.Frame(f)
+        af.pack(anchor="w", pady=(10, 2))
+        ttk.Label(af, text="Alarm above ").pack(side="left")
+        self.alarm = tk.StringVar(value=f"{self.cfg['alarm']:g}")
+        e = ttk.Entry(af, textvariable=self.alarm, width=6)
+        e.pack(side="left")
+        self.helper.tip(e, "alarm")
+        ttk.Label(af, text=" % difference").pack(side="left")
+        self.diff_lbl = ttk.Label(f, text="", style="Dim.TLabel")
+        self.diff_lbl.pack(anchor="w", pady=2)
 
     # ---- small helpers
     def say(self, text, warn=False, secs=5):
@@ -1723,7 +1803,11 @@ class App:
         """
         m, u, size = self.mmpp(), self.unit.get(), self.size()
         items = [(GUIDE_COLOUR, guides(region or (0, 0, *size), size, m, u, {k: v.get() for k, v in self.show.items()}))]
-        return [i for i in items if i[1]] + [(a["color"], primitives(a, m, u)) for a in self.marks]
+        def colour(a):
+            """A mark with a tolerance is green or red. Any other mark has its own colour."""
+            state = tolerance(a, m)
+            return a["color"] if state is None else TOL_OK if state[0] else TOL_OUT
+        return [i for i in items if i[1]] + [(colour(a), primitives(a, m, u)) for a in self.marks]
 
     # ---- adjustments
     def set_adj(self, key, val):
@@ -1793,7 +1877,7 @@ class App:
             return self.go_live()
         if self.cam.frame is None:
             return self.say("No picture yet", True)
-        self.eng.still = self.cam.frame
+        self.eng.still = self.eng.undistort(self.cam.frame)
         self.freeze_btn.config(text="Go live", style="Go.TButton")
         self.eng.touch()
 
@@ -2146,6 +2230,15 @@ class App:
         self.mark_dirty()
         if math.dist(*d["pts"]) * self.scale < 4:
             return
+        if d["type"] == "Distance":
+            # Edge snap: each end moves along the line to the nearest sharp edge. The reach is
+            # 14 screen pixels, so it is the same for the hand at each zoom.
+            if self.snap_var.get() and self.eng.oriented is not None:
+                d["pts"] = list(analysis.snap_distance(self.eng.oriented, *d["pts"], reach=max(3, round(14 / self.scale))))
+            if self.special != "calibrate":
+                tol = self.tolerance_input()
+                if tol:
+                    d["tol"] = tol
         if self.special == "calibrate":
             self.special = None
             return self.finish_cal(math.dist(*d["pts"]))
@@ -2190,6 +2283,189 @@ class App:
         """Remove all marks from the picture in view (the Delete key)."""
         self.marks.clear()
         self.cancel()
+
+    def tolerance_input(self):
+        """Return the tolerance from the Measure tab as (nominal, allowed difference) in mm, or None.
+
+        Both boxes are in the unit that is chosen for sizes. An empty Nominal box means no
+        tolerance. Text that is not a length, or a picture that is not calibrated, gives a
+        message and no tolerance.
+        """
+        if not self.nominal.get().strip():
+            return None
+        if not self.mmpp():
+            self.say("Calibrate first to use a tolerance", True)
+            return None
+        try:
+            f = UNITS[self.unit.get()]
+            return parse_length(self.nominal.get()) * f, parse_length(self.tol.get() or "0.0001") * f
+        except ValueError:
+            self.say("Nominal and tolerance must be numbers, such as 2.5 and 0.05", True)
+            return None
+
+    def count_objects(self):
+        """Find the separate objects in the picture and mark each one with its outline.
+
+        The live picture is frozen first, so the outlines stay on the objects. Each object
+        becomes an Area mark. So the area and the outline length show on the picture, and
+        Copy values gives the list for a spreadsheet.
+        """
+        if self.eng.plain is None:
+            return self.say("No picture yet", True)
+        if self.eng.still is None:
+            self.toggle_freeze()
+
+        def run():
+            img = self.eng.plain
+            outlines, bright = analysis.find_objects(img)
+            if not outlines:
+                return self.say("No objects found. The objects must be clearly darker or brighter "
+                                "than the background.", True, 8)
+            col = self.color.get()
+            for pts in outlines:
+                self.add_mark({"type": "Area", "pts": pts, "color": col})
+            areas = [abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))) / 2 for p in outlines]
+            self.say(f"{len(outlines)} {'bright' if bright else 'dark'} objects. Mean area "
+                     f"{fmt_area(sum(areas) / len(areas), self.mmpp(), self.unit.get())}. "
+                     "Copy values gives the list.", secs=12)
+        self.root.after(250, run)         # wait for the engine to show the frozen frame
+
+    def save_template(self):
+        """Save the marks of the picture in a file, to use them again on the next part."""
+        if not self.marks:
+            return self.say("No marks to save", True)
+        p = filedialog.asksaveasfilename(parent=self.root, initialdir=self.cfg["folder"], defaultextension=".mvmarks",
+                                         filetypes=[("Micro View marks", "*.mvmarks")], title="Save marks")
+        if not p:
+            return
+        try:
+            Path(p).write_text(json.dumps({"version": 1, "size": list(self.size()), "marks": self.marks}, indent=1),
+                               "utf-8")
+        except OSError as e:
+            return self.say(f"Could not save the marks: {e}", True, 10)
+        self.say(f"{len(self.marks)} mark(s) saved in {Path(p).name}")
+
+    def load_template(self, path=None):
+        """Put the marks of a saved file on the picture in view, in place of its marks.
+
+        The marks are scaled when the picture has another size than the one they were made
+        on. The sizes are measured again on this picture, so each mark shows its new value
+        and a tolerance is checked again.
+        """
+        p = path or filedialog.askopenfilename(parent=self.root, initialdir=self.cfg["folder"], title="Load marks",
+                                               filetypes=[("Micro View marks", "*.mvmarks")])
+        if not p:
+            return
+        try:
+            data = json.loads(Path(p).read_text("utf-8"))
+            w, h = self.size()
+            fx, fy = w / data["size"][0], h / data["size"][1]
+            marks = []
+            for a in data["marks"]:
+                if a["type"] not in TOOLS:
+                    raise ValueError(a["type"])
+                marks.append({**a, "pts": [(float(x) * fx, float(y) * fy) for x, y in a["pts"]]})
+        except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError) as e:
+            return self.say(f"Could not load the marks: {e}", True, 10)
+        self.cancel()
+        self.marks[:] = marks
+        self.mark_dirty()
+        self.say(f"{len(marks)} mark(s) loaded. Move the part until they fit.")
+
+    def lens_auto(self):
+        """Find the lens correction from the live picture of a printed grid, and switch it on.
+
+        The search runs on the file-work thread, on the camera frame without correction.
+        """
+        frame = self.cam.frame
+        if self.eng.still is not None or frame is None:
+            return self.say("The lens correction needs the live picture", True)
+        self.say("Looking at the lines…", secs=30)
+
+        def done(found):
+            if found is None:
+                return self.say("Not enough straight lines. Show the printed calibration grid, in focus.", True, 10)
+            k, lines, before, after = found
+            if abs(k) < 0.003 or before < 0.25:
+                self.set_lens(0.0)
+                return self.say(f"The lens needs no correction: {lines} lines are straight already.", secs=10)
+            self.set_lens(k)
+            self.say(f"Lens corrected. The lines were {before:.1f} px from straight, now {after:.1f} px. "
+                     "Calibrate again.", secs=15)
+        self.background(lambda: analysis.estimate_lens(frame), done)
+
+    def set_lens(self, k):
+        """Set the lens number in the engine and the settings. 0 switches the correction off."""
+        self.eng.lens = self.cfg["lens"] = float(k)
+        self.eng.touch()
+
+    def lens_off(self):
+        """Switch the lens correction off."""
+        self.set_lens(0.0)
+        self.say("Lens correction is off")
+
+    def show_height(self):
+        """Show the height map of the last focus stack as a still picture."""
+        if self.height is None:
+            return self.say("Make a focus stack first", True)
+        depth, count = self.height
+        self.show_still(analysis.height_picture(depth, count), self.mmpp(), "Height map (not saved yet)")
+        self.say("Height map: blue is low, red is high. Press S to save it.", secs=10)
+
+    def read_code(self):
+        """Read a QR code or a barcode in the picture and put its text in the Part box."""
+        if self.eng.plain is None:
+            return self.say("No picture yet", True)
+        text = analysis.read_code(self.eng.plain)
+        if not text:
+            return self.say("No code found. Fill the view with the code, in focus.", True, 8)
+        self.part.set(text.strip()[:80])
+        self.say(f"Code read: {text.strip()[:60]}")
+
+    def alarm_limit(self):
+        """Return the alarm limit of the Compare tab in percent, or None when the box holds no number."""
+        try:
+            v = float(self.alarm.get().replace(",", "."))
+            return v if v >= 0 else None
+        except ValueError:
+            return None
+
+    def auto_notes(self):
+        """Return the facts that the app adds to the notes of an inspection result, as text.
+
+        These are the tolerance checks of the marks and the difference to the reference part.
+        """
+        out, m = [], self.mmpp()
+        states = [s for s in (tolerance(a, m) for a in self.marks) if s]
+        if states:
+            inside = sum(s[0] for s in states)
+            out.append(f"Tolerance: {inside} of {len(states)} measurements inside")
+        d, limit = self.eng.diff, self.alarm_limit()
+        if d is not None:
+            out.append(f"Difference to reference: {d:.1f} %" + (" (ALARM)" if limit is not None and d > limit else ""))
+        return ". ".join(out)
+
+    def report_pdf(self):
+        """Make the inspection report as a PDF file from the log, and open it."""
+        folder = Path(self.cfg["folder"])
+        try:
+            with open(folder / "inspection_log.csv", newline="", encoding="utf-8-sig") as fh:
+                rows = list(csv.DictReader(fh))
+        except FileNotFoundError:
+            return self.say("No inspections logged yet", True)
+        except OSError as e:
+            return self.say(f"Could not read the log: {e}", True, 10)
+        out = folder / "inspection_report.pdf"
+        self.say("Writing the PDF report…", secs=60)
+
+        def done(pages):
+            self.say(f"PDF report saved: {pages} page(s)")
+            self.refresh_gallery()
+            try:
+                paths.open_path(out)
+            except OSError as e:
+                self.say(f"The report is saved, but it did not open: {e}", True, 10)
+        self.background(lambda: analysis.pdf_report(rows, folder, out), done)
 
     def copy_values(self):
         """Copy the measured values of all marks to the clipboard, one line per mark.
@@ -2525,11 +2801,19 @@ class App:
         adj, mmpp = {**self.eng.adj, "peaking": False}, self.mmpp()
         self.say(f"Merging {len(frames)} pictures…", secs=120)
 
-        def done(img):
+        def merge():
+            """File-work thread: merge, then give the picture and the depth the lens correction and the orientation."""
+            img, depth = focus_stack(frames, with_depth=True)
+            img, depth = (orient(self.eng.undistort(p), *st["orient"]) for p in (img, depth))
+            return adjust(img, adj), depth
+
+        def done(result):
             """UI thread: show the merged picture, with the scale that was in use at the finish."""
+            img, depth = result
+            self.height = (depth, len(frames))
             self.show_still(img, mmpp, "Focus stack (not saved yet)")
-            self.say("Focus stack ready. Press S to save it.", secs=10)
-        self.background(lambda: adjust(orient(focus_stack(frames), *st["orient"]), adj), done)
+            self.say("Focus stack ready. Press S to save it. Show height map shows the heights.", secs=10)
+        self.background(merge, done)
 
     def step_stack(self):
         """Add one camera frame to the focus stack when it is due. tick() calls this while a stack runs.
@@ -2862,7 +3146,7 @@ class App:
         part, note = self.part.get().strip(), self.note.get("1.0", "end").strip()
         if not part:
             return self.say("Type a part name first", True)
-        when = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        when, auto = datetime.now().strftime("%Y-%m-%d %H:%M:%S"), self.auto_notes()
 
         def logged():
             """UI thread, after the snapshot is saved: add the line to the log and update the tally.
@@ -2878,7 +3162,7 @@ class App:
                     w = csv.writer(fh)
                     if new:
                         w.writerow(["time", "part", "result", "notes", "picture"])
-                    w.writerow([when, part, result, note, img.name])
+                    w.writerow([when, part, result, ". ".join(t for t in (note, auto) if t), img.name])
             except OSError as e:
                 return messagebox.showerror("Inspection log", "The result was not logged. Close "
                                                               f"inspection_log.csv if it is open, then try again.\n\n{e}")
@@ -3005,6 +3289,9 @@ class App:
         self.mode.set(c["adj"]["mode"])
         self.peaking.set(c["adj"]["peaking"])
         self.eng.orient = tuple(c["orient"])
+        self.eng.lens = float(c["lens"])
+        self.snap_var.set(c["snap"])
+        self.alarm.set(f"{c['alarm']:g}")
         self.unit.set(c["unit"] if c["unit"] in UNITS else "mm")
         self.cal_box.config(values=["", *c["cals"]])
         self.cal.set(c["cal"] if c["cal"] in c["cals"] else "")
@@ -3610,7 +3897,11 @@ class App:
         self.cal_info.config(text=(
             f"1 mm = {1 / m:.0f} px" if m else
             f"This calibration is for {c['res']}, so sizes show in pixels" if c and self.review is None else
-            "Not calibrated: sizes show in pixels"))
+            "Not calibrated: sizes show in pixels") + ("    Lens correction is on" if e.lens else ""))
+        d, limit = e.diff, self.alarm_limit()
+        over = d is not None and limit is not None and d > limit
+        self.diff_lbl.config(text="" if d is None else f"Difference to the reference: {d:.1f} %" + ("   ALARM" if over else ""),
+                             foreground=DANGER if over else DIM)
         if self.eng.writer is not None:
             t = int(time.time() - self.eng.rec_t0)
             self.rec_btn.config(text=f"Stop {t // 60}:{t % 60:02d}")
@@ -3648,7 +3939,8 @@ class App:
         or collected by save_settings() (adjustments, orientation, window size).
         """
         self.cfg.update(unit=self.unit.get(), cal=self.cal.get(), fmt=self.fmt.get(), burn=self.burn_var.get(),
-                        clean=self.clean_var.get(), color=self.color.get(),
+                        clean=self.clean_var.get(), color=self.color.get(), snap=self.snap_var.get(),
+                        alarm=self.alarm_limit() or self.cfg["alarm"], lens=self.eng.lens,
                         show={k: v.get() for k, v in self.show.items()})
 
     def close(self):
