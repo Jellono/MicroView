@@ -7,6 +7,9 @@ on:
 jobs:
   tests:
     runs-on: ${{ matrix.os }}
+    # A macOS job that GitHub cancels must not fail the run.
+    # A real macOS test failure also does not fail the run, so look at the macOS job.
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
