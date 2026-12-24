@@ -7,19 +7,13 @@ on:
 jobs:
   tests:
     runs-on: ${{ matrix.os }}
-    # A macOS job that GitHub cancels must not fail the run.
-    # A real macOS test failure also does not fail the run, so look at the macOS job.
-    continue-on-error: ${{ matrix.os == 'macos-latest' }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        # The macOS tests are in tests-macos.yml. GitHub has few macOS machines,
+        # and it cancels a job that waits too long. A cancelled job fails the run.
+        os: [windows-latest, ubuntu-latest]
         python-version: ["3.12", "3.13"]
-        # GitHub has few macOS machines, and a job that waits too long is cancelled.
-        # So macOS runs one Python version. Windows and Linux run both.
-        exclude:
-          - os: macos-latest
-            python-version: "3.12"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

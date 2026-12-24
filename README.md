@@ -77,7 +77,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - Python from [python.org](https://www.python.org/downloads/). This installer includes Tkinter. The Python of Homebrew needs `brew install python-tk`.
 - Permission to use the camera. macOS asks at the first start. You can change it in **System Settings > Privacy & Security > Camera**.
 
-GitHub runs the automated tests on Windows, Linux and macOS. Those tests open no window and use no camera. Only Windows was used with a real microscope. See [macOS and Linux](#macos-and-linux) for known limits.
+GitHub runs the automated tests on Windows and Linux at each change, and on macOS one time each week. Those tests open no window and use no camera. Only Windows was used with a real microscope. See [macOS and Linux](#macos-and-linux) for known limits.
 
 ## Install
 

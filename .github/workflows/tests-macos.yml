@@ -1,0 +1,24 @@
+name: Tests (macOS)
+
+# GitHub has few macOS machines, and it cancels a job that waits too long.
+# So the macOS tests do not run on each push. They run one time each week.
+# To run them by hand, open the Actions tab, select this workflow, and
+# select "Run workflow".
+on:
+  schedule:
+    # Each Monday at 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -r requirements-dev.txt
+      - name: Run the tests
+        run: python -m pytest
