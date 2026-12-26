@@ -318,7 +318,11 @@ Click **Record** on the toolbar, or press <kbd>V</kbd>. Click again to stop and 
 
 ### Camera
 
-**Auto** finds the microscope and does not open a webcam. `1920x1080` shows the most detail.
+**Auto** finds the microscope and does not open a webcam.
+
+The second list shows all the picture sizes that the connected camera has, the largest first. A larger size shows more detail, but it can be slower. If the camera does not have the size that you used before, the app uses the nearest smaller one.
+
+A calibration is correct only for one resolution. Calibrate again when you change it.
 
 <br clear="right">
 

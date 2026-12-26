@@ -3,6 +3,12 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Resolution** (Capture tab): the list shows all the picture sizes that the connected camera has, for example 3840x2160. Before, the list always had the same three sizes. If a camera does not have the saved size, the app uses the nearest smaller one.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

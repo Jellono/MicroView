@@ -685,7 +685,8 @@ TIPS = {
     "Grid": ("Grid  (G)", "Evenly spaced lines. In real units once you've calibrated.", "grid"),
 
     "device": ("Camera", "Auto always finds the microscope and never opens a webcam.", None),
-    "resolution": ("Resolution", "1920x1080 shows the most detail. Each calibration only works at the resolution it "
+    "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A larger "
+                   "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
                    "was made in.", None),
     "PNG (best quality)": ("PNG", "Keeps every detail. Best for measuring later.", None),
     "JPG (smaller)": ("JPG", "Smaller files with a tiny loss of detail.", None),

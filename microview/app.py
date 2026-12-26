@@ -95,6 +95,7 @@ LOG_FILE = paths.log_file()
 # camera, so "Auto" can find the microscope and never opens a webcam by mistake.
 MICROSCOPE_ID = "vid_349c&pid_3601"
 AUTO = "Auto (microscope)"
+# The sizes to offer when the camera does not tell which sizes it has. See camera_sizes().
 RESOLUTIONS = ["1920x1080", "1280x720", "640x480"]
 # Millimetres in one of each unit. A calibration is always stored as millimetres per pixel.
 UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
@@ -151,56 +152,41 @@ def list_cameras_other():
     return [found.get(i, ("Camera", "")) for i in range(max(found) + 1)] if found else []
 
 
-def list_cameras():
-    """[(name, device path)] in the same order OpenCV's DirectShow indexes use.
+def walk_cameras(visit):
+    """Call visit(i, moniker, call, guid) for each DirectShow camera. For Windows only.
 
-    OpenCV opens a camera by number only, and it gives no names. This function asks DirectShow
-    for the same list, so the app can show names and find the microscope by its USB id.
-    Position i in the returned list is camera number i for cv2.VideoCapture(i, cv2.CAP_DSHOW).
-
-    Returns an empty list when there is no camera. On Linux and macOS, list_cameras_other()
-    does this work.
-    A camera whose name cannot be read is listed as ("Camera", ""), so the numbers stay right.
-    Called on the camera thread, at the start of each connection.
+    i is the camera number for cv2.VideoCapture(i, cv2.CAP_DSHOW). The moniker is a handle to
+    a camera that is not opened yet. visit() must not keep it. Returns the list of the
+    results of visit(), or an empty list when there is no camera.
 
     DirectShow is a COM library. This function calls COM directly through ctypes, so the app
     needs no extra package. A COM object is a pointer to a table of function pointers. Each
     method has a fixed position (slot) in that table. Slots 0 to 2 are the same for every
-    object: QueryInterface, AddRef and Release. The other slots used below are:
+    object: QueryInterface, AddRef and Release. The other slots used here are:
         ICreateDevEnum  slot 3  CreateClassEnumerator
         IEnumMoniker    slot 3  Next
-        IMoniker        slot 9  BindToStorage
-        IPropertyBag    slot 3  Read
+    visit() gets two helpers for its own calls:
+        guid(text)                      the GUID for its text form, without the curly brackets
+        call(obj, slot, types, *args)   calls a method and returns its result code. types lists
+                                        the ctypes types of the arguments. 0 means success.
     """
-    if os.name != "nt":
-        return list_cameras_other()
-    ole, aut = ctypes.OleDLL("ole32"), ctypes.WinDLL("oleaut32")
+    ole = ctypes.OleDLL("ole32")
     P, HR = ctypes.c_void_p, ctypes.c_long        # any pointer, and the result code of a COM method
 
     class GUID(ctypes.Structure):
         """The 16 bytes of a COM class id or interface id."""
         _fields_ = [("b", ctypes.c_ubyte * 16)]
 
-    class VARIANT(ctypes.Structure):
-        """The COM value container. vt is the type of the value. For text (vt 8), p points to the text."""
-        _fields_ = [("vt", ctypes.c_ushort), ("r", ctypes.c_ushort * 3), ("p", P), ("p2", P)]
-
     def guid(s):
-        """Return the GUID for its text form, given without the curly brackets."""
         g = GUID()
         ole.CLSIDFromString(ctypes.c_wchar_p("{" + s + "}"), ctypes.byref(g))
         return g
 
     def call(obj, slot, types, *args):
-        """Call the method at position slot of the COM object obj, and return its result code.
-
-        types lists the ctypes types of the arguments after the object itself. 0 means success.
-        """
         table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(P))).contents
         return ctypes.WINFUNCTYPE(HR, P, *types)(table[slot])(obj, *args)
 
-    aut.VariantClear.argtypes = [P]
-    found = []
+    results = []
     # COM must be started on each thread that uses it. Stop it again at the end only when this
     # call started it.
     try:
@@ -213,39 +199,187 @@ def list_cameras():
         # Step 1: make the "system device enumerator" and ask it for the ICreateDevEnum interface.
         # Step 2: ask it for a list of all devices in the category "video input device".
         #         A result other than 0 means the category is empty: there is no camera.
-        # Step 3: take the devices one by one. Each comes as a "moniker", a handle to a device
-        #         that is not opened yet.
-        # Step 4: bind the moniker to its property bag and read two text properties from it:
-        #         the name for the user, and the device path with the USB ids.
+        # Step 3: take the devices one by one, each as a moniker.
         # Every object that COM hands out must be released (slot 2), or it leaks.
         ole.CoCreateInstance(ctypes.byref(guid("62BE5D10-60EB-11D0-BD3B-00A0C911CE86")), None, 1,
                              ctypes.byref(guid("29840822-5B84-11D0-BD3B-00A0C911CE86")), ctypes.byref(dev))
         cat = guid("860BB310-5D01-11D0-BD3B-00A0C911CE86")
         if call(dev, 3, (P, P, ctypes.c_ulong), ctypes.byref(cat), ctypes.byref(enum), 0) != 0:
             return []
-        bag_id = guid("55272A00-42CB-11CE-8135-00AA004BB851")
         while True:
             mon = P()
             if call(enum, 3, (ctypes.c_ulong, P, P), 1, ctypes.byref(mon), None) != 0:
                 break
-            info, bag = [], P()
-            if call(mon, 9, (P, P, P, P), None, None, ctypes.byref(bag_id), ctypes.byref(bag)) == 0:
-                for prop in ("FriendlyName", "DevicePath"):
-                    v = VARIANT()
-                    ok = call(bag, 3, (ctypes.c_wchar_p, P, P), prop, ctypes.byref(v), None) == 0
-                    # vt 8 is a text value (BSTR). Copy the text, then let COM free its own copy.
-                    info.append(ctypes.wstring_at(v.p) if ok and v.vt == 8 and v.p else "")
-                    aut.VariantClear(ctypes.byref(v))
-                call(bag, 2, ())
-            call(mon, 2, ())
-            found.append(tuple(info) if len(info) == 2 else ("Camera", ""))
+            try:
+                results.append(visit(len(results), mon, call, guid))
+            finally:
+                call(mon, 2, ())
     finally:
         for o in (enum, dev):
             if o:
                 call(o, 2, ())
         if inited:
             ole.CoUninitialize()
-    return found
+    return results
+
+
+def list_cameras():
+    """[(name, device path)] in the same order OpenCV's DirectShow indexes use.
+
+    OpenCV opens a camera by number only, and it gives no names. This function asks DirectShow
+    for the same list, so the app can show names and find the microscope by its USB id.
+    Position i in the returned list is camera number i for cv2.VideoCapture(i, cv2.CAP_DSHOW).
+
+    Returns an empty list when there is no camera. On Linux and macOS, list_cameras_other()
+    does this work.
+    A camera whose name cannot be read is listed as ("Camera", ""), so the numbers stay right.
+    Called on the camera thread, at the start of each connection.
+
+    The COM slots used here (see walk_cameras) are:
+        IMoniker        slot 9  BindToStorage
+        IPropertyBag    slot 3  Read
+    """
+    if os.name != "nt":
+        return list_cameras_other()
+    aut, P = ctypes.WinDLL("oleaut32"), ctypes.c_void_p
+
+    class VARIANT(ctypes.Structure):
+        """The COM value container. vt is the type of the value. For text (vt 8), p points to the text."""
+        _fields_ = [("vt", ctypes.c_ushort), ("r", ctypes.c_ushort * 3), ("p", P), ("p2", P)]
+
+    aut.VariantClear.argtypes = [P]
+
+    def visit(_, mon, call, guid):
+        """Read the name for the user, and the device path with the USB ids, from the property bag."""
+        info, bag, bag_id = [], P(), guid("55272A00-42CB-11CE-8135-00AA004BB851")
+        if call(mon, 9, (P, P, P, P), None, None, ctypes.byref(bag_id), ctypes.byref(bag)) == 0:
+            for prop in ("FriendlyName", "DevicePath"):
+                v = VARIANT()
+                ok = call(bag, 3, (ctypes.c_wchar_p, P, P), prop, ctypes.byref(v), None) == 0
+                # vt 8 is a text value (BSTR). Copy the text, then let COM free its own copy.
+                info.append(ctypes.wstring_at(v.p) if ok and v.vt == 8 and v.p else "")
+                aut.VariantClear(ctypes.byref(v))
+            call(bag, 2, ())
+        return tuple(info) if len(info) == 2 else ("Camera", "")
+    return walk_cameras(visit)
+
+
+def camera_sizes(index):
+    """Return all picture sizes of camera number index, for example ["3840x2160", "1920x1080"].
+
+    The largest size is first. The list comes from the camera driver, so it is complete, and
+    the camera does not have to start. The list is empty when the driver gives none, and on
+    Linux and macOS. The app then offers the sizes in RESOLUTIONS.
+
+    The COM slots used here (see walk_cameras) are:
+        IMoniker         slot 8   BindToObject             gives the camera as an IBaseFilter
+        IBaseFilter      slot 10  EnumPins                 a pin is an output of the camera
+        IEnumPins        slot 3   Next
+        IPin             slot 9   QueryDirection
+        IKsPropertySet   slot 4   Get                      tells what a pin is for
+        IAMStreamConfig  slot 5   GetNumberOfCapabilities
+        IAMStreamConfig  slot 6   GetStreamCaps            one format of the pin
+    """
+    if os.name != "nt":
+        return []
+    P, ref, U = ctypes.c_void_p, ctypes.byref, ctypes.c_ulong
+    free = ctypes.windll.ole32.CoTaskMemFree
+    free.argtypes, free.restype = [P], None
+
+    class MEDIA(ctypes.Structure):
+        """AM_MEDIA_TYPE: one format. form points to the details, kind tells their layout."""
+        _fields_ = [("major", ctypes.c_ubyte * 16), ("sub", ctypes.c_ubyte * 16), ("fixed", ctypes.c_int),
+                    ("temporal", ctypes.c_int), ("sample", U), ("kind", ctypes.c_ubyte * 16),
+                    ("unk", P), ("size", U), ("form", P)]
+
+    def visit(i, mon, call, guid):
+        found = set()
+        if i != index:
+            return found
+        # The place of the width in the two layouts, VIDEOINFOHEADER and VIDEOINFOHEADER2.
+        # The height follows the width.
+        layouts = {bytes(guid("05589F80-C356-11CE-BF01-00AA0055595A").b): 52,
+                   bytes(guid("F72A76A0-EB0A-11D0-ACE4-0000C0CC16BA").b): 76}
+        capture = bytes(guid("FB6C4281-0353-11D1-905F-0000C0CC16BA").b)
+
+        def ask(obj, iid):
+            """Return the interface iid of the COM object obj, or an empty pointer."""
+            out = P()
+            call(obj, 0, (P, P), ref(guid(iid)), ref(out))
+            return out
+
+        def is_capture(pin):
+            """False for an input, and for a pin that is not for live video, such as a still picture pin."""
+            way = ctypes.c_int(1)
+            call(pin, 9, (P,), ref(way))
+            if way.value != 1:
+                return False
+            props = ask(pin, "31EFAC30-515C-11D0-A9AA-00AA0061BE93")
+            if not props:
+                return True
+            what, got = (ctypes.c_ubyte * 16)(), U()
+            bad = call(props, 4, (P, U, P, U, P, U, P), ref(guid("9B00F101-1567-11D1-B3F1-00AA003761C5")), 0,
+                       None, 0, ref(what), 16, ref(got))
+            call(props, 2, ())
+            return bool(bad) or bytes(what) == capture
+
+        def read_pin(pin):
+            """Add the sizes of all formats of the pin to found."""
+            conf = ask(pin, "C6E13340-30AC-11D0-A18C-00A0C9118956")
+            if not conf:
+                return
+            n, size = ctypes.c_int(), ctypes.c_int()
+            if call(conf, 5, (P, P), ref(n), ref(size)) == 0:
+                caps = (ctypes.c_ubyte * max(size.value, 256))()
+                for k in range(n.value):
+                    mt = ctypes.POINTER(MEDIA)()
+                    if call(conf, 6, (ctypes.c_int, P, P), k, ref(mt), ref(caps)) != 0 or not mt:
+                        continue
+                    m = mt.contents
+                    at = layouts.get(bytes(m.kind))
+                    if at and m.form and m.size >= at + 8:
+                        w, h = (ctypes.c_int * 2).from_address(m.form + at)
+                        if w > 0 and h:           # a negative height only means "top row first"
+                            found.add((w, abs(h)))
+                    if m.form:
+                        free(m.form)
+                    if m.unk:
+                        call(P(m.unk), 2, ())
+                    free(ctypes.cast(mt, P))
+            call(conf, 2, ())
+
+        cam, pins = P(), P()
+        if call(mon, 8, (P, P, P, P), None, None, ref(guid("56A86895-0AD4-11CE-B03A-0020AF0BA770")), ref(cam)) != 0:
+            return found
+        if call(cam, 10, (P,), ref(pins)) == 0:
+            while True:
+                pin = P()
+                if call(pins, 3, (U, P, P), 1, ref(pin), None) != 0:
+                    break
+                if is_capture(pin):
+                    read_pin(pin)
+                call(pin, 2, ())
+            call(pins, 2, ())
+        call(cam, 2, ())
+        return found
+    sizes = set().union(*walk_cameras(visit))
+    return [f"{w}x{h}" for w, h in sorted(sizes, key=lambda s: (s[0] * s[1], s[0]), reverse=True)]
+
+
+def best_size(wanted, sizes):
+    """Return the size to use: wanted when the camera has it, else the nearest smaller one.
+
+    wanted, and each item of sizes, is text such as "1920x1080". When all sizes are larger
+    than wanted, the smallest is used. An empty list means "not known", and gives wanted.
+    """
+    if not sizes or wanted in sizes:
+        return wanted
+
+    def area(s):
+        w, h = map(int, s.split("x"))
+        return w * h
+    smaller = [s for s in sizes if area(s) <= area(wanted)]
+    return max(smaller, key=area) if smaller else min(sizes, key=area)
 
 
 # ------------------------------------------------------------ image functions
@@ -764,6 +898,10 @@ class Camera(threading.Thread):
         connected  True while frames arrive.
         status     a sentence for the status line of the window.
         names      the names of all cameras found at the last connection, for the camera list.
+        sizes      all picture sizes of the connected camera, for the resolution list. Empty
+                   when they are not known.
+        using      the size that this connection asked for, or None before the connection. It
+                   differs from res when the camera does not have the wanted size.
     The UI thread changes the device or resolution with configure(), and stops the thread with
     quit.set(). The thread is a daemon, so a blocked camera driver cannot keep the app alive.
     """
@@ -778,6 +916,7 @@ class Camera(threading.Thread):
         self.device, self.res, self.gen = device, res, 0
         self.frame, self.seq, self.fps = None, 0, 0.0
         self.connected, self.status, self.names = False, "Starting…", []
+        self.sizes, self.using = [], None
         self.quit = threading.Event()
 
     def configure(self, device, res):
@@ -788,6 +927,7 @@ class Camera(threading.Thread):
         """
         self.device, self.res = device, res
         self.gen += 1
+        self.using = None
 
     def _find(self):
         """Return the OpenCV number of the wanted camera, or None when it is not connected.
@@ -831,6 +971,17 @@ class Camera(threading.Thread):
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
             return
         self.status = "Connecting…"
+        # The size list helps the user, but the picture works without it. So an error here
+        # must not stop the connection.
+        try:
+            sizes = camera_sizes(idx)
+        except Exception:
+            log.exception("camera sizes")
+            sizes = []
+        res = best_size(self.res, sizes)
+        if gen != self.gen:
+            return                        # the user chose something else in the meantime
+        self.sizes, self.using = sizes, res
         # DirectShow on Windows, because list_cameras() numbers the cameras the DirectShow way.
         # On Linux and macOS OpenCV picks the backend of the system (V4L2, AVFoundation).
         cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
@@ -841,7 +992,7 @@ class Camera(threading.Thread):
             # Ask for the MJPG format first, then the size. In an uncompressed format a USB
             # camera usually gives only a low frame rate at a high resolution.
             # The camera can refuse the size. The real size is read from each frame later.
-            w, h = map(int, self.res.split("x"))
+            w, h = map(int, res.split("x"))
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
@@ -1611,7 +1762,10 @@ class App:
             values=[AUTO, *dict.fromkeys(self.cam.names)]))
         self.dev_box.pack(fill="x", pady=2)
         self.res = tk.StringVar(value=self.cfg["res"])
-        self.combo(f, self.res, RESOLUTIONS, self.reconfigure, "resolution").pack(fill="x", pady=2)
+        self.res_box = self.combo(f, self.res, RESOLUTIONS, self.reconfigure, "resolution")
+        # Offer the sizes that the connected camera has, each time the user opens the list.
+        self.res_box.configure(postcommand=lambda: self.res_box.configure(values=self.cam.sizes or RESOLUTIONS))
+        self.res_box.pack(fill="x", pady=2)
         self.head(f, "Snapshots")
         self.fmt = tk.StringVar(value=self.cfg["fmt"])
         ff = ttk.Frame(f)
@@ -3915,6 +4069,11 @@ class App:
                 self.show_project()
         if self.project and not self.sync_busy and time.time() - self.sync_t > 4:
             self.project_sync()           # keep the project file up to date with new captures
+        # Show the size in use when the camera does not have the wanted one. The setting keeps
+        # the wanted size, so it comes back with a camera that has it.
+        using = self.cam.using
+        if using and using != self.res.get():
+            self.res.set(using)
         if time.time() < self.msg_until:
             return
         good = self.cam.connected
