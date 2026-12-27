@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Frame rate**: the right end of the status line always shows how many pictures the camera gives in one second (FPS).
+
 ### Changed
 
 - **Resolution** (Capture tab): the list shows all the picture sizes that the connected camera has, for example 3840x2160. Before, the list always had the same three sizes. If a camera does not have the saved size, the app uses the nearest smaller one.
