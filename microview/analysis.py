@@ -104,11 +104,33 @@ def find_objects(img, min_area=40, max_count=300):
     found = sorted((c for c in found if cv2.contourArea(c) >= min_area), key=cv2.contourArea, reverse=True)
     outlines = []
     for c in found[:max_count]:
-        # Fewer corners make the mark light to draw. The allowed error is 1 % of the outline length.
-        c = cv2.approxPolyDP(c, max(0.6, 0.01 * cv2.arcLength(c, True)), True)
-        if len(c) >= 3:
-            outlines.append([(float(p[0][0]), float(p[0][1])) for p in c])
+        # Keep the mark light to draw, but never cut more than two pixels off a bend.
+        error = min(2.0, max(0.6, 0.01 * cv2.arcLength(c, True)))
+        corners = cv2.approxPolyDP(c, error, True)
+        # Even one lost corner can change the area of a thin object by several percent.
+        # Try just under a pixel before keeping the fine steps along a sloping line.
+        area = cv2.contourArea(c)
+        for finer in (0.95, 0.6):
+            if abs(cv2.contourArea(corners) - area) <= 0.01 * area:
+                break
+            if finer < error:
+                corners = cv2.approxPolyDP(c, finer, True)
+        if len(corners) >= 3:
+            outlines.append(_pixel_edges(corners))
     return outlines, bright
+
+
+def _pixel_edges(corners):
+    """Move the outline from the centres of the boundary pixels to their outer edges."""
+    pts = corners[:, 0].tolist()
+    outline = []
+    # OpenCV traces the outside with the object on the left. Move half a pixel
+    # to the right, perpendicular to the line through the two neighbouring corners.
+    for (ax, ay), (x, y), (bx, by) in zip(pts[-1:] + pts[:-1], pts, pts[1:] + pts[:1]):
+        dx, dy = bx - ax, by - ay
+        scale = 0.5 / max(1, math.hypot(dx, dy))
+        outline.append((x - dy * scale, y + dx * scale))
+    return outline
 
 
 # ------------------------------------------------------------ lens correction

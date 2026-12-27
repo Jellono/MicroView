@@ -73,6 +73,30 @@ def test_find_objects_sees_bright_objects_on_a_dark_background():
     assert len(outlines) == 2 and bright
 
 
+def test_find_objects_keeps_the_area_of_a_long_thin_bar():
+    """A long perimeter must not let the two sides collapse into a line."""
+    img = np.zeros((200, 1600), np.uint8)
+    img[80:111, 50:1551] = 255
+    outlines, _ = analysis.find_objects(img)
+    assert len(outlines) == 1
+    outline = np.array(outlines[0], np.float32)
+    assert cv2.contourArea(outline) == pytest.approx(1501 * 31, rel=0.02)
+    assert outline.min(axis=0) == pytest.approx((49.5, 79.5), abs=0.5)
+    assert outline.max(axis=0) == pytest.approx((1550.5, 110.5), abs=0.5)
+
+
+def test_find_objects_keeps_a_sloping_bar_simple_to_draw():
+    """The outline should follow the bar without keeping every step along the slope."""
+    img = np.zeros((500, 1600), np.uint8)
+    box = cv2.boxPoints(((800, 250), (1500, 30), 10))
+    cv2.fillConvexPoly(img, box.round().astype(np.int32), 255)
+    outlines, _ = analysis.find_objects(img)
+    assert len(outlines) == 1
+    outline = np.array(outlines[0], np.float32)
+    assert cv2.contourArea(outline) == pytest.approx(cv2.countNonZero(img), rel=0.02)
+    assert len(outline) < 50
+
+
 def test_find_objects_obeys_the_limit():
     img = np.full((300, 300, 3), 220, np.uint8)
     for x in range(20, 290, 30):
