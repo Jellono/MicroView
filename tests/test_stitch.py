@@ -123,6 +123,30 @@ def test_the_mosaic_stops_at_its_size_limit():
     assert w * h <= W * H * 2
 
 
+@pytest.mark.parametrize("w, h", [(320, 180), (640, 360), (1280, 720), (320, 240)])
+def test_the_position_search_does_not_change_the_pictures(w, h):
+    # Some builds of OpenCV write into the pictures that phaseCorrelate() gets. A changed key
+    # frame makes all later positions wrong.
+    big = scene(1700, 1000)
+    st = stitch.Stitcher()
+    st.add(big[100:100 + h, 100:100 + w])
+    key, small = st.key_small, st.small(big[100:100 + h, 130:130 + w])
+    before = key.copy(), small.copy(), st.window.copy()
+    for _ in range(3):
+        dx, dy = st.locate(small)
+        assert abs(dx - 30) <= w / 160 and abs(dy) <= w / 160        # half a pixel of the small copy
+    assert all(np.array_equal(a, b) for a, b in zip(before, (key, small, st.window), strict=True))
+
+
+def test_wide_frames_keep_their_position():
+    big, (w, h) = scene(1700, 1000), (640, 360)       # 16:9, as 1920x1080
+    st, states = stitch.Stitcher(), []
+    for x, y in walk([(100, 100), (700, 100), (700, 400)], step=15):
+        states.append(st.add(big[y:y + h, x:x + w]))
+        assert abs(st.pos[0] - (x - 100)) <= 6 and abs(st.pos[1] - (y - 100)) <= 6
+    assert stitch.LOST not in states and st.pieces > 5
+
+
 def test_a_frame_of_another_size_is_refused():
     st = stitch.Stitcher()
     st.add(np.zeros((H, W, 3), np.uint8))
