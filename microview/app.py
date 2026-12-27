@@ -264,6 +264,19 @@ def list_cameras():
     return walk_cameras(visit)
 
 
+def camera_id(name, path):
+    """Return the text that tells one camera model from another, for the calibrations.
+
+    name, path  one entry of list_cameras().
+
+    This is the USB id, for example "vid_349c&pid_3601". It stays the same at another USB port
+    and on another computer. Two microscopes of one model have the same id, so the app cannot
+    tell them apart. A camera without a USB id is known by its name.
+    """
+    m = re.search(r"vid_[0-9a-f]{4}&pid_[0-9a-f]{4}", path.lower())
+    return m.group() if m else name
+
+
 def camera_sizes(index):
     """Return all picture sizes of camera number index, for example ["3840x2160", "1920x1080"].
 
@@ -902,6 +915,8 @@ class Camera(threading.Thread):
                    when they are not known.
         using      the size that this connection asked for, or None before the connection. It
                    differs from res when the camera does not have the wanted size.
+        source     (camera_id(), name) of the camera that gave the newest frame, or ("", "")
+                   before the first frame. A new camera sets it together with its first frame.
     The UI thread changes the device or resolution with configure(), and stops the thread with
     quit.set(). The thread is a daemon, so a blocked camera driver cannot keep the app alive.
     """
@@ -917,6 +932,7 @@ class Camera(threading.Thread):
         self.frame, self.seq, self.fps = None, 0, 0.0
         self.connected, self.status, self.names = False, "Starting…", []
         self.sizes, self.using = [], None
+        self.found = self.source = ("", "")        # found: the camera of the present connection
         self.quit = threading.Event()
 
     def configure(self, device, res):
@@ -933,14 +949,17 @@ class Camera(threading.Thread):
         """Return the OpenCV number of the wanted camera, or None when it is not connected.
 
         With AUTO the camera is the one whose device path holds the USB id of the microscope.
-        Otherwise it is the first camera with the chosen name. Also refreshes self.names.
+        Otherwise it is the first camera with the chosen name. Also refreshes self.names, and
+        puts the identity of the camera in self.found.
         """
         cams = list_cameras()
         self.names = [n for n, _ in cams]
         for i, (name, path) in enumerate(cams):
             if (MICROSCOPE_ID in path.lower()) if self.device == AUTO else name == self.device:
+                self.found = camera_id(name, path), name
                 return i
         if self.device == AUTO and cams and not any(path for _, path in cams):
+            self.found = camera_id(*cams[0]), cams[0][0]
             return 0                      # this system gives no USB ids (macOS): take the first camera
         return None
 
@@ -1024,6 +1043,7 @@ class Camera(threading.Thread):
                 if not self.connected and probe.mean() < 3 and now - t0 < 6:
                     self.status = "Warming up…"
                     continue
+                self.source = self.found
                 self.frame, self.seq, self.connected = f, self.seq + 1, True
                 n += 1
                 if now - t0 >= 1:
@@ -1330,6 +1350,8 @@ class App:
         self.marks, self.live_marks = [], []
         self.draft = self.review = None
         self.review_mmpp = None
+        self.frozen_ident = ("", "")      # the camera that took the frozen frame
+        self.cal_seen = None              # the calibration problem that the user was told about last
         self.scale, self.ox, self.oy, self.fit = 1.0, 0.0, 0.0, True
         self.shown_seq, self.dirty, self.photo = -1, True, None
         self.pan_from, self.cursor = None, None
@@ -1375,7 +1397,9 @@ class App:
             adj           the image adjustments, see DEFAULT_ADJ
             orient        [quarter turns, mirrored]
             unit          the unit for sizes, a key of UNITS
-            cals          the saved calibrations: name -> {"mm_per_px": ..., "res": ...}
+            cals          the saved calibrations: name -> {"mm_per_px": ..., "res": ...,
+                          "camera": the camera_id(), "camera_name": ..., "note": ...}.
+                          Version 1.5.0 and older saved only the first two.
             cal           the name of the calibration in use, or ""
             folder        the capture folder. While a project is open: its work folder.
             fmt           the snapshot format, "png" or "jpg"
@@ -1736,7 +1760,10 @@ class App:
         self.cal = tk.StringVar(value=self.cfg["cal"])
         self.cal_box = self.combo(f, self.cal, ["", *self.cfg["cals"]], self.mark_dirty, "cal_list")
         self.cal_box.pack(fill="x")
-        self.row(f, ("Calibrate…", lambda: self.arm("calibrate")), ("Remove", self.remove_cal))
+        self.cal_row = self.row(f, ("Calibrate…", lambda: self.arm("calibrate")), ("Remove", self.remove_cal))
+        # Only a calibration from an older version needs this button. slow_update() shows it then.
+        self.adopt_row = self.row(f, ("Use with this microscope", self.adopt_cal))
+        self.adopt_row.pack_forget()
         self.row(f, ("Print calibration grid…", self.print_grid))
         self.row(f, ("Correct lens from grid", self.lens_auto), ("Lens correction off", self.lens_off))
         self.cal_info = ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left")
@@ -1930,13 +1957,48 @@ class App:
         """Return the scale of the picture in view in millimetres per pixel, or None when not calibrated.
 
         An opened picture has its own scale, read from its file. For the camera picture the
-        scale comes from the chosen calibration, but only when the camera now gives the
-        resolution the calibration was made at. At another resolution a pixel has another size.
+        scale comes from the chosen calibration, but only when cal_state() finds it correct
+        for this camera and this resolution.
         """
         if self.review is not None:
             return self.review_mmpp
-        c = self.cfg["cals"].get(self.cal.get())
-        return c["mm_per_px"] if c and c["res"] == self.live_res() else None
+        return self.cfg["cals"][self.cal.get()]["mm_per_px"] if self.cal_state() == "ok" else None
+
+    def cam_ident(self):
+        """Return (camera_id(), name) of the camera that took the frame in use, or ("", "")."""
+        return self.frozen_ident if self.eng.still is not None and self.review is None else self.cam.source
+
+    def cal_state(self):
+        """Tell if the chosen calibration is correct for the camera picture.
+
+        Returns one of these:
+            ""         no calibration is chosen
+            "unknown"  it does not say which camera made it (from version 1.5.0 or older)
+            "camera"   a different camera made it
+            "size"     it was made at another resolution, where a pixel has another size
+            "ok"       it can be used
+        The app cannot see the zoom and the focus height. The user must check these.
+        """
+        c, now = self.cfg["cals"].get(self.cal.get()), self.cam_ident()[0]
+        if not c:
+            return ""
+        if not c.get("camera"):
+            return "unknown"
+        if now and c["camera"] != now:
+            return "camera"
+        return "ok" if c["res"] == self.live_res() else "size"
+
+    def cal_problem(self):
+        """Return why the chosen calibration is not in use, in words for the user, or ""."""
+        n, state = self.cal.get(), self.cal_state()
+        c = self.cfg["cals"].get(n)
+        if state == "unknown":
+            return (f"'{n}' does not say which microscope made it, so sizes show in pixels. If you made it with "
+                    "this microscope, click Use with this microscope. If not, calibrate again.")
+        if state == "camera":
+            return (f"'{n}' was made with a different microscope ({c.get('camera_name') or c['camera']}), so sizes "
+                    f"show in pixels. Calibrate this microscope ({self.cam_ident()[1]}).")
+        return f"'{n}' is for {c['res']}, so sizes show in pixels." if state == "size" else ""
 
     def live_res(self):
         """Return the real size of the frame in use as text, for example "1920x1080".
@@ -2031,6 +2093,7 @@ class App:
             return self.go_live()
         if self.cam.frame is None:
             return self.say("No picture yet", True)
+        self.frozen_ident = self.cam.source
         self.eng.still = self.eng.undistort(self.cam.frame)
         self.freeze_btn.config(text="Go live", style="Go.TButton")
         self.eng.touch()
@@ -2643,7 +2706,8 @@ class App:
 
         The scale is the real length in millimetres divided by px. For an opened picture
         the scale belongs to that picture only and is not saved. For the camera picture
-        the function asks for a name and saves the scale as a calibration with set_cal().
+        the function asks for a name and a note, and saves the scale as a calibration with
+        set_cal(). It asks before it replaces the calibration of a different microscope.
         """
         t = simpledialog.askstring("Calibrate", f"How long is that line, in {self.unit.get()}?\n"
                                                 "(for example 5, 0.5 or 1/8)", parent=self.root)
@@ -2657,24 +2721,62 @@ class App:
             self.review_mmpp = mmpp
             self.mark_dirty()
             return self.say("Calibrated this picture")
-        name = simpledialog.askstring("Calibrate", "Name for this setup (zoom and height):",
-                                      initialvalue=self.cal.get() or "Default", parent=self.root)
-        if name and name.strip():
-            self.set_cal(name.strip(), mmpp)
+        cals, (cam, cam_name) = self.cfg["cals"], self.cam_ident()
+        # Offer the name in use only when that calibration belongs to this microscope.
+        name = self.cal.get() if self.cal_state() in ("ok", "size") else "Default" if "Default" not in cals else cam_name
+        name = simpledialog.askstring("Calibrate", "Name for this setup:", initialvalue=name, parent=self.root)
+        name = (name or "").strip()
+        if not name:
+            return
+        old = cals.get(name, {})
+        if old and old.get("camera") != cam and not messagebox.askyesno(
+                "Calibrate", f"'{name}' belongs to {old.get('camera_name') or 'an unknown microscope'}.\n\n"
+                             f"Replace it with the calibration of {cam_name}?"):
+            return self.say("Calibration not saved", True)
+        note = simpledialog.askstring("Calibrate", "Zoom position and focus height of this setup\n"
+                                                   "(a note for you, it can stay empty):",
+                                      initialvalue=old.get("note", ""), parent=self.root)
+        self.set_cal(name, mmpp, (note or "").strip())
 
-    def set_cal(self, name, mmpp):
+    def set_cal(self, name, mmpp, note=""):
         """Save a calibration under a name, choose it and write the settings.
 
-        The resolution in use is saved with it. The scale is only right at that resolution,
-        and mmpp() checks it.
+        The camera and the resolution in use are saved with it. The scale is only right for
+        these, and cal_state() checks them. note is the text of the user about the zoom.
         """
-        self.cfg["cals"][name] = {"mm_per_px": mmpp, "res": self.live_res()}
+        cam, cam_name = self.cam_ident()
+        self.cfg["cals"][name] = {"mm_per_px": mmpp, "res": self.live_res(), "camera": cam,
+                                  "camera_name": cam_name, "note": note}
         self.cal.set(name)
         self.cal_box.config(values=["", *self.cfg["cals"]])
         self.sync_cfg()
         self.save_settings()
         self.mark_dirty()
         self.say(f"Calibration '{name}' saved")
+
+    def adopt_cal(self):
+        """Connect an old calibration to the microscope in use, after the user confirms.
+
+        Only for a calibration that does not say which camera made it. The calibration of a
+        different microscope is never correct here, so the function refuses that one.
+        """
+        n, state, (cam, cam_name) = self.cal.get(), self.cal_state(), self.cam_ident()
+        if not state:
+            return self.say("Choose a calibration first", True)
+        if state in ("camera", "size"):
+            return self.say(self.cal_problem(), True, secs=10)
+        if state == "ok":
+            return self.say(f"'{n}' already belongs to a microscope")
+        if self.review is not None or not cam:
+            return self.say("This needs the live picture of the microscope", True)
+        if messagebox.askyesno("Use with this microscope", f"Did you make '{n}' with this microscope ({cam_name})?\n\n"
+                                                           "If you are not sure, click No and calibrate again."):
+            old = self.cfg["cals"][n]
+            self.cfg["cals"] = {**self.cfg["cals"], n: {**old, "camera": cam, "camera_name": cam_name}}
+            self.sync_cfg()
+            self.save_settings()
+            self.mark_dirty()
+            self.say(self.cal_problem() or f"'{n}' now belongs to {cam_name}")
 
     def remove_cal(self):
         """Remove the chosen calibration, after the user confirms."""
@@ -4047,11 +4149,24 @@ class App:
                 self.hist_cv.create_line(*[c for i, v in enumerate(h) for c in
                                            (i * w / 63, 78 - 74 * min(1, float(v) / top))], fill=col)
         m = self.mmpp()
-        c = self.cfg["cals"].get(self.cal.get())
+        problem = "" if self.review is not None else self.cal_problem()
+        note = "" if self.review is not None else self.cfg["cals"].get(self.cal.get(), {}).get("note")
         self.cal_info.config(text=(
-            f"1 mm = {1 / m:.0f} px" if m else
-            f"This calibration is for {c['res']}, so sizes show in pixels" if c and self.review is None else
-            "Not calibrated: sizes show in pixels") + ("    Lens correction is on" if e.lens else ""))
+            f"1 mm = {1 / m:.0f} px" + (f"    Note: {note}" if note else "") if m else
+            problem or "Not calibrated: sizes show in pixels") + ("    Lens correction is on" if e.lens else ""),
+            foreground=WARN if problem else DIM)
+        old = self.review is None and self.cal_state() == "unknown"
+        if old != bool(self.adopt_row.winfo_manager()):
+            if old:
+                self.adopt_row.pack(fill="x", pady=2, after=self.cal_row)
+            else:
+                self.adopt_row.pack_forget()
+        # The Measure tab can be out of view. So also tell the user in the status line, one time
+        # for each new problem, when there is a picture to measure.
+        if problem != self.cal_seen and (not problem or self.cam_ident()[0]):
+            self.cal_seen = problem
+            if problem:
+                self.say(problem, True, secs=12)
         d, limit = e.diff, self.alarm_limit()
         over = d is not None and limit is not None and d > limit
         self.diff_lbl.config(text="" if d is None else f"Difference to the reference: {d:.1f} %" + ("   ALARM" if over else ""),

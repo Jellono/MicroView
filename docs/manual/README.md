@@ -174,7 +174,7 @@ Select **Focus peaking** (key <kbd>K</kbd>). The app paints the parts that are i
 
 Sizes show in pixels until you calibrate. A calibration tells the app how large things really are.
 
-> **Important:** A calibration is correct only for one zoom, one focus height and one resolution. Calibrate again when you change one of these. You can save one calibration for each setup.
+> **Important:** A calibration is correct only for one microscope, one zoom, one focus height and one resolution. Calibrate again when you change one of these. You can save one calibration for each setup.
 
 ### Calibrate with a ruler
 
@@ -186,9 +186,25 @@ Sizes show in pixels until you calibrate. A calibration tells the app how large 
 6. Drag from the left edge of one ruler mark to the left edge of another. A longer line is more accurate.
 7. Type the real length, for example `5`, `0.5` or `1/8`.
 8. Give the calibration a name.
-9. Measure a different part of the ruler to check the result.
+9. Type a note about the zoom position and the focus height. The note can stay empty.
+10. Measure a different part of the ruler to check the result.
 
 ![How to calibrate](../img/calibrate.gif)
+
+### More than one microscope
+
+Each calibration belongs to the microscope that made it. With a different microscope, the app shows a warning, and sizes show in pixels. Calibrate each microscope, and give each calibration its own name.
+
+The app cannot see the zoom or the focus height. Compare them with your note before you measure. The app also cannot tell two microscopes of the same model apart.
+
+A calibration from version 1.5.0 or older does not say which microscope made it. Do these steps before you use it:
+
+1. Connect the microscope that made the calibration.
+2. On the **Measure** tab, select the calibration.
+3. Click **Use with this microscope**. The app shows this button only for an old calibration.
+4. Compare the name of the microscope in the question. If it is correct, click **Yes**.
+
+If you are not sure which microscope made it, calibrate again.
 
 ### No ruler? Print a calibration grid
 
@@ -585,7 +601,7 @@ The app changes at once. The theme is saved for your user account on this comput
 | "Microscope not found" | Examine the cable. Turn the microscope on. Select **PC Camera** on its screen, not storage. The app keeps looking, so you do not need to start it again. |
 | "Can't open the camera" | A different program uses the camera. Close other camera apps, or a second Micro View window. |
 | The camera keeps disconnecting | Use a different USB cable. Use a port on the computer, not a hub. |
-| Sizes show in pixels | No calibration is selected, or the calibration was made at a different resolution. See [Calibrate](#5-calibrate). |
+| Sizes show in pixels | No calibration is selected, or the calibration was made at a different resolution or with a different microscope. See [Calibrate](#5-calibrate). |
 | Sizes look wrong | The focus or the stand height changed. Calibrate again. |
 | The sliders do nothing | You are looking at a saved picture. Press <kbd>L</kbd> for live, or select **Also adjust opened pictures**. |
 | The focus meter never fills | It remembers the sharpest view so far. Click it to start again. |
