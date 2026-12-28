@@ -372,6 +372,25 @@ The second list shows all the picture sizes that the connected camera has, the l
 
 A calibration is correct only for one resolution. Calibrate again when you change it.
 
+### Camera controls
+
+The sliders in the Image tab change the picture after the capture. The camera controls change the capture itself. They can bring back detail in areas that are fully white or fully black.
+
+1. Click **Camera controls…** in the Capture tab.
+2. Clear **Automatic** for a control to set it yourself.
+3. Move the slider and look at the live picture.
+
+| Control | Use |
+|---|---|
+| **Exposure time** | A shorter time brings back detail in bright areas. A longer time shows more in dark areas, but the frame rate can become lower. |
+| **Gain** | Makes a dark picture brighter. It also makes the noise brighter. Try more light or a longer exposure first. |
+| **White balance** | Set it so that white parts look white. |
+| **Focus** | Only for a camera with a focus motor. Calibrate again after you change it. |
+
+The window shows only the controls that your camera has. Many microscopes have no control, or only some of them. **Camera defaults** sets the values of the camera maker. The app keeps your values for each camera, and sets them again when the camera connects.
+
+This function works on Windows only.
+
 <br clear="right">
 
 ### Time-lapse

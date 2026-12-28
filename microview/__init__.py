@@ -8,6 +8,7 @@ The package has these modules:
     themes       the colour themes
     analysis     edge snap, object count, lens correction, code reader, difference, PDF report
     stitch       live stitching: one large picture from a moving part
+    controls     the controls inside the camera: exposure, gain, white balance and focus
     single       one window for each settings folder: a second start shows the open window
     paths        where the app keeps its files, and how it opens a file in another program
     update       asks GitHub for a newer version, and updates this copy of the app

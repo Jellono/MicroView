@@ -698,6 +698,17 @@ TIPS = {
     "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A larger "
                    "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
                    "was made in.", None),
+    "Camera controls…": ("Camera controls", "Opens the controls inside the camera: exposure, gain, white balance and "
+                        "focus. You see only the ones that your camera has. They change the picture before it is "
+                        "captured, so they can bring back detail in areas that are too bright or too dark.", None),
+    "control_exposure": ("Exposure time", "How long the camera collects light for each picture. Shorter brings back "
+                         "detail in bright areas. Longer shows more in dark areas, but the frame rate can drop.", None),
+    "control_gain": ("Gain", "Makes a dark picture brighter inside the camera. It also adds noise, so first try more "
+                     "light or a longer exposure.", None),
+    "control_white": ("White balance", "The colour of your light. Set it so that white parts look white.", None),
+    "control_focus": ("Focus", "Moves the lens of a camera that has a focus motor. A new focus changes the size of "
+                      "things in the picture, so calibrate again.", None),
+    "Camera defaults": ("Camera defaults", "Sets the controls back to the values of the camera maker.", None),
     "PNG (best quality)": ("PNG", "Keeps every detail. Best for measuring later.", None),
     "JPG (smaller)": ("JPG", "Smaller files with a tiny loss of detail.", None),
     "Include marks and scale bar": ("Include marks", "Draws your measurements and scale bar into saved pictures and "

@@ -207,7 +207,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `single.py` (one window for each settings folder) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `controls.py` (camera controls), `single.py` (one window for each settings folder) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |

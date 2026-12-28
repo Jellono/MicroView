@@ -1,0 +1,148 @@
+"""The controls inside the camera: exposure, gain, white balance and focus.
+
+The sliders of the Image tab change the picture after the capture. They cannot bring back
+detail in an area that is fully white or fully black. The controls here change the capture.
+
+Each camera model has its own set of controls, and many microscopes have only some of them.
+So the app asks the driver which controls the camera has, and shows only these. Windows only:
+on Linux and macOS read() returns no controls.
+
+DirectShow has two interfaces for this. Both have the same three methods at the same places:
+    slot 3  GetRange(property, *lowest, *highest, *step, *default, *flags)
+    slot 4  Set(property, value, flags)
+    slot 5  Get(property, *value, *flags)
+The flag 1 means that the camera sets the value itself (automatic), 2 means a fixed value.
+walk_cameras() in app.py explains how the app calls COM.
+
+A control is a dict with the keys lo, hi, step, default, can_auto, value and auto.
+
+Author: David Libby
+"""
+import ctypes
+import os
+
+AUTO_FLAG, MANUAL_FLAG = 1, 2
+CAMERA = "C6E13370-30AC-11D0-A18C-00A0C9118956"        # IAMCameraControl
+PICTURE = "C6E13360-30AC-11D0-A18C-00A0C9118956"       # IAMVideoProcAmp
+# The controls that the app offers, in the order of the window: the interface, and the number
+# of the property in it.
+PROPERTIES = {"exposure": (CAMERA, 4), "gain": (PICTURE, 9), "white": (PICTURE, 7), "focus": (CAMERA, 6)}
+LABELS = {"exposure": "Exposure time", "gain": "Gain", "white": "White balance", "focus": "Focus"}
+
+
+def with_camera(walk, index, work):
+    """Run work(ask, call) for camera number index. Returns its result, or None when there is no such camera.
+
+    walk             walk_cameras() of app.py.
+    ask(guid text)   returns that interface of the camera, or None when the camera does not have it.
+    call(...)        calls a method, as walk_cameras() describes.
+    The camera can be in use by this program at the same time.
+    """
+    P, ref = ctypes.c_void_p, ctypes.byref
+
+    def visit(i, mon, call, guid):
+        if i != index:
+            return None
+        cam, open_ = P(), {}
+        # Slot 8 of the moniker is BindToObject. It gives the camera as an IBaseFilter.
+        if call(mon, 8, (P, P, P, P), None, None, ref(guid("56A86895-0AD4-11CE-B03A-0020AF0BA770")), ref(cam)) != 0:
+            return None
+
+        def ask(iid):
+            if iid not in open_:
+                out = P()
+                call(cam, 0, (P, P), ref(guid(iid)), ref(out))
+                open_[iid] = out
+            return open_[iid] or None
+        try:
+            return work(ask, call)
+        finally:
+            for o in (*open_.values(), cam):
+                if o:
+                    call(o, 2, ())
+    return next((r for r in walk(visit) if r is not None), None)
+
+
+def read_all(ask, call):
+    """Return {name: control} for each control of PROPERTIES that the camera has and that the user can set."""
+    L, P = ctypes.c_long, ctypes.c_void_p
+    found = {}
+    for name, (iid, prop) in PROPERTIES.items():
+        obj = ask(iid)
+        if not obj:
+            continue
+        lo, hi, step, default, can, value, flags = (L() for _ in range(7))
+        if call(obj, 3, (L, P, P, P, P, P), prop, *map(ctypes.byref, (lo, hi, step, default, can))) != 0:
+            continue
+        # A control that can only be automatic, or that has one value, gives the user nothing to set.
+        if hi.value <= lo.value or not can.value & MANUAL_FLAG:
+            continue
+        if call(obj, 5, (L, P, P), prop, ctypes.byref(value), ctypes.byref(flags)) != 0:
+            value, flags = default, L(MANUAL_FLAG)
+        found[name] = dict(lo=lo.value, hi=hi.value, step=max(1, step.value), default=default.value,
+                           can_auto=bool(can.value & AUTO_FLAG), value=value.value,
+                           auto=bool(flags.value & AUTO_FLAG))
+    return found
+
+
+def write_all(ask, call, wanted):
+    """Set controls. Returns the names of the controls that the camera refused.
+
+    wanted  {name: (value, auto)}. A value of None means the value that the camera uses now.
+            So the picture does not jump when the user turns the automatic setting off.
+    Names that the camera does not have are ignored: they can come from the settings file.
+    """
+    L, has, refused = ctypes.c_long, read_all(ask, call), []
+    for name, (value, auto) in wanted.items():
+        c = has.get(name)
+        if c is None:
+            continue
+        auto = bool(auto) and c["can_auto"]
+        value = fit(c, c["value"] if value is None else value)
+        iid, prop = PROPERTIES[name]
+        if call(ask(iid), 4, (L, L, L), prop, value, AUTO_FLAG if auto else MANUAL_FLAG) != 0:
+            refused.append(name)
+    return refused
+
+
+def read(walk, index):
+    """Return the controls of camera number index as {name: control}. Empty when it has none."""
+    if os.name != "nt":
+        return {}
+    return with_camera(walk, index, read_all) or {}
+
+
+def write(walk, index, wanted):
+    """Set the controls of camera number index, see write_all(). Returns (controls as they are now, refused names)."""
+    if os.name != "nt":
+        return {}, []
+
+    def work(ask, call):
+        refused = write_all(ask, call, wanted)
+        return read_all(ask, call), refused
+    return with_camera(walk, index, work) or ({}, [])
+
+
+def fit(c, value):
+    """Return the nearest value to "value" that the control c can have."""
+    steps = round((min(max(value, c["lo"]), c["hi"]) - c["lo"]) / c["step"])
+    return min(c["lo"] + steps * c["step"], c["hi"])
+
+
+def text(name, value):
+    """Return a value for the user. The exposure is a power of two of a second, the white balance is in kelvin."""
+    if name == "exposure":
+        return f"1/{2 ** -value} s" if value < 0 else f"{2 ** value} s" if value < 6 else str(value)
+    return f"{value} K" if name == "white" else str(value)
+
+
+def saved(entry):
+    """Return the saved controls of one camera as {name: (value, auto)}, without anything that is not valid.
+
+    The settings file can be edited by hand, so nothing in it is trusted.
+    """
+    out = {}
+    for name, v in list(entry.items()) if isinstance(entry, dict) else ():
+        if name in PROPERTIES and isinstance(v, list) and len(v) == 2 and type(v[0]) is int and type(v[1]) is bool:
+            out[name] = tuple(v)
+    return out

@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Camera controls** (Capture tab): set the exposure, the gain, the white balance and the focus inside the camera. The window shows only the controls that the camera has. The app keeps the values for each camera. Windows only.
+
 ### Changed
 
 - **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.
