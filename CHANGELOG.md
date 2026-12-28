@@ -3,6 +3,12 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Count objects** gave an area that was too small for long, thin objects and for objects with an irregular outline. The outline now follows the object more closely and goes along the outer edge of its pixels.
+
 ## [1.7.0] - 2026-12-28
 
 ### Added
