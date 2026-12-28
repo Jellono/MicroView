@@ -1,6 +1,7 @@
 """Image analysis for Micro View: edges, objects, lens correction, codes, differences, reports.
 
 Author: David Libby
+Contributors: sakuramisakas-max (the outlines of find_objects, pull request 15)
 
 Each function here takes pictures or numbers and returns pictures or numbers. None of
 them knows about the window, so each one can be tested alone (see tests/test_analysis.py).
@@ -102,35 +103,117 @@ def find_objects(img, min_area=40, max_count=300):
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
     found, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     found = sorted((c for c in found if cv2.contourArea(c) >= min_area), key=cv2.contourArea, reverse=True)
-    outlines = []
-    for c in found[:max_count]:
-        # Keep the mark light to draw, but never cut more than two pixels off a bend.
-        error = min(2.0, max(0.6, 0.01 * cv2.arcLength(c, True)))
-        corners = cv2.approxPolyDP(c, error, True)
-        # Even one lost corner can change the area of a thin object by several percent.
-        # Try just under a pixel before keeping the fine steps along a sloping line.
-        area = cv2.contourArea(c)
-        for finer in (0.95, 0.6):
-            if abs(cv2.contourArea(corners) - area) <= 0.01 * area:
-                break
-            if finer < error:
-                corners = cv2.approxPolyDP(c, finer, True)
-        if len(corners) >= 3:
-            outlines.append(_pixel_edges(corners))
+    outlines = [o for o in (_outline(c) for c in found[:max_count]) if o]
     return outlines, bright
 
 
-def _pixel_edges(corners):
-    """Move the outline from the centres of the boundary pixels to their outer edges."""
-    pts = corners[:, 0].tolist()
-    outline = []
-    # OpenCV traces the outside with the object on the left. Move half a pixel
-    # to the right, perpendicular to the line through the two neighbouring corners.
-    for (ax, ay), (x, y), (bx, by) in zip(pts[-1:] + pts[:-1], pts, pts[1:] + pts[:1]):
-        dx, dy = bx - ax, by - ay
-        scale = 0.5 / max(1, math.hypot(dx, dy))
-        outline.append((x - dy * scale, y + dx * scale))
-    return outline
+# The outline of one object.
+#
+# The three ideas of this part come from sakuramisakas-max on GitHub, in pull request 15
+# (https://github.com/Jellono/MicroView/pull/15), which corrected issue 6. Thank you.
+#   1. The outline is made simpler by two pixels at most. Before, the permitted error was
+#      1 % of the outline length, and a long, thin object became a line with no area.
+#   2. The area of the simpler outline is checked against the area of the object. If the
+#      two do not agree, a finer outline is used.
+#   3. OpenCV traces an outline through the centres of the pixels at the border of the
+#      object. The outline is moved out to the outer edges of those pixels, so that it
+#      has the full area of the object.
+# Built on these: the outline is moved out by the distance that gives it exactly the area
+# of the object (_grow), and each corner moves along both of its sides (_offset).
+def _outline(c):
+    """Return the outline of one object as a list of (x, y) corners, or None.
+
+    c  the contour of the object from cv2.findContours, traced through pixel centres.
+
+    The outline has few corners, so the mark is light to draw. It is not more than two
+    pixels from the border of the object, and its area is the pixel count of the object.
+    """
+    target = _pixel_count(c)
+    limit = min(2.0, max(0.6, 0.01 * cv2.arcLength(c, True)))
+    # From coarse to fine. The last step, 0, keeps each corner of the contour.
+    for error in (limit, 0.95, 0.6, 0.0):
+        if error > limit:
+            continue
+        corners = cv2.approxPolyDP(c, error, True) if error else c
+        if len(corners) < 3:
+            continue                                     # the two sides became one line
+        outline = _grow(corners[:, 0].astype(np.float64), target, strict=error > 0)
+        if outline is not None:
+            return outline
+    return None
+
+
+def _pixel_count(c):
+    """Return how many pixels are on and inside the contour c: the true area of the object.
+
+    cv2.contourArea gives less, because the contour goes through the centres of the border
+    pixels. Pick's theorem gives the count: area + border points / 2 + 1. Each piece of a
+    contour is level, upright or at 45 degrees, so the number of its border points is the
+    larger of its two steps.
+    """
+    pts = c[:, 0].astype(np.int64)
+    steps = np.abs(np.roll(pts, -1, axis=0) - pts).max(axis=1)
+    return cv2.contourArea(c) + steps.sum() / 2 + 1
+
+
+def _polygon_area(pts):
+    """Return the area of the polygon pts with its sign: positive or negative with the direction."""
+    x, y = pts[:, 0], pts[:, 1]
+    return float(np.dot(x, np.roll(y, -1)) - np.dot(np.roll(x, -1), y)) / 2
+
+
+# The outline moves out by 0.5 pixels when it has each corner of the contour: from the
+# pixel centres to the pixel edges. A simpler outline has lost some area, so it moves a
+# little more or less. Outside these limits the simpler outline is too far from the object.
+GROW_MIN, GROW_MAX = 0.25, 0.75
+
+
+def _grow(pts, target, strict=True):
+    """Move the polygon pts out until its area is target. Return the new corners, or None.
+
+    pts     the corners as an array of (x, y).
+    target  the wanted area.
+    strict  True: return None when the distance is outside GROW_MIN to GROW_MAX.
+            False: use the nearest permitted distance.
+    """
+    area = _polygon_area(pts)
+    length = float(np.hypot(*(np.roll(pts, -1, axis=0) - pts).T).sum())
+    if not area or not length:
+        return None
+    # The direction of the outline is not assumed. The sign of the area gives it.
+    side = 1.0 if area > 0 else -1.0
+    dist = (target - abs(area)) / length
+    if strict and not GROW_MIN - 0.25 <= dist <= GROW_MAX + 0.25:
+        return None                                       # far outside: do not spend time on it
+    out = pts
+    for _ in range(4):                                    # the corners add a little area: correct for it
+        out = _offset(pts, dist, side)
+        miss = target - abs(_polygon_area(out))
+        if abs(miss) < 0.001 * target:
+            break
+        dist += miss / length
+    if not GROW_MIN <= dist <= GROW_MAX:
+        if strict:
+            return None
+        out = _offset(pts, min(GROW_MAX, max(GROW_MIN, dist)), side)
+    return [(float(x), float(y)) for x, y in out]
+
+
+def _offset(pts, dist, side):
+    """Move each side of the polygon pts out by dist pixels and return the new corners.
+
+    A corner moves along both of its sides, so a square corner moves by dist in x and in y.
+    A very sharp corner would move far away, so its move is limited to about 3 x dist.
+    side is +1 or -1: the sign of the area of the polygon.
+    """
+    before = pts - np.roll(pts, 1, axis=0)                # the side that comes to each corner
+    after = np.roll(pts, -1, axis=0) - pts                # the side that leaves each corner
+    def normal(v):
+        v = v / np.maximum(np.hypot(v[:, 0], v[:, 1]), 1e-9)[:, None]
+        return np.stack([v[:, 1], -v[:, 0]], axis=1) * side
+    n1, n2 = normal(before), normal(after)
+    turn = np.maximum(1 + (n1 * n2).sum(axis=1), 0.2)[:, None]
+    return pts + (n1 + n2) / turn * dist
 
 
 # ------------------------------------------------------------ lens correction

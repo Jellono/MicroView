@@ -97,6 +97,71 @@ def test_find_objects_keeps_a_sloping_bar_simple_to_draw():
     assert len(outline) < 50
 
 
+@pytest.mark.parametrize("side", [8, 15, 31, 101])
+def test_find_objects_gives_the_full_area_of_a_small_square(side):
+    """A square corner must move out along both of its sides, or a small square reads too small."""
+    img = np.zeros((300, 300), np.uint8)
+    img[100:100 + side, 100:100 + side] = 255
+    outlines, _ = analysis.find_objects(img)
+    assert len(outlines) == 1
+    outline = np.array(outlines[0], np.float32)
+    assert cv2.contourArea(outline) == pytest.approx(side * side, rel=0.01)
+    # The outline is on the outer edges of the pixels, half a pixel from their centres.
+    assert outline.min(axis=0) == pytest.approx((99.5, 99.5), abs=0.3)
+    assert outline.max(axis=0) == pytest.approx((99.5 + side, 99.5 + side), abs=0.3)
+
+
+def test_find_objects_keeps_a_steep_bar_simple_to_draw():
+    """A bar near the upright has a small step in each row. The outline must not keep them all."""
+    img = np.zeros((1300, 600), np.uint8)
+    box = cv2.boxPoints(((300, 650), (1100, 31), 80))
+    cv2.fillConvexPoly(img, box.round().astype(np.int32), 255)
+    outlines, _ = analysis.find_objects(img)
+    assert len(outlines) == 1
+    outline = np.array(outlines[0], np.float32)
+    assert cv2.contourArea(outline) == pytest.approx(cv2.countNonZero(img), rel=0.01)
+    assert len(outline) < 50
+
+
+def test_find_objects_gives_the_pixel_count_of_each_disc():
+    """The area of each outline is the number of pixels of its object.
+
+    The blur before the split into dark and bright moves the border of a disc by a few
+    pixels, so the permitted difference is 2 %.
+    """
+    img = np.zeros((300, 700), np.uint8)
+    for x, r in ((100, 12), (300, 25), (500, 60)):
+        cv2.circle(img, (x, 150), r, 255, -1)
+    outlines, _ = analysis.find_objects(img)
+    assert len(outlines) == 3
+    count, _, stats, _ = cv2.connectedComponentsWithStats(img)
+    want = sorted(int(s[cv2.CC_STAT_AREA]) for s in stats[1:])
+    areas = sorted(cv2.contourArea(np.array(o, np.float32)) for o in outlines)
+    assert areas == pytest.approx(want, rel=0.02)
+
+
+def test_pixel_count_is_the_number_of_pixels_of_the_object():
+    img = np.zeros((200, 300), np.uint8)
+    cv2.ellipse(img, (150, 100), (90, 35), 25, 0, 360, 255, -1)
+    contours, _ = cv2.findContours(img, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    assert analysis._pixel_count(contours[0]) == cv2.countNonZero(img)
+
+
+def test_grow_does_not_depend_on_the_direction_of_the_outline():
+    """The same corners in the opposite order must move out, not in."""
+    square = np.array([(10, 10), (10, 20), (20, 20), (20, 10)], np.float64)
+    for pts in (square, square[::-1].copy()):
+        out = np.array(analysis._grow(pts, 121.0))
+        assert out.min(axis=0) == pytest.approx((9.5, 9.5), abs=0.01)
+        assert out.max(axis=0) == pytest.approx((20.5, 20.5), abs=0.01)
+
+
+def test_grow_refuses_an_outline_that_is_too_far_from_the_object():
+    square = np.array([(10, 10), (10, 20), (20, 20), (20, 10)], np.float64)
+    assert analysis._grow(square, 200.0) is None                  # needs about 2 pixels: too much
+    assert analysis._grow(square, 200.0, strict=False) is not None
+
+
 def test_find_objects_obeys_the_limit():
     img = np.full((300, 300, 3), 220, np.uint8)
     for x in range(20, 290, 30):

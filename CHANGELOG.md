@@ -7,7 +7,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- **Count objects** gave an area that was too small for long, thin objects and for objects with an irregular outline. The outline now follows the object more closely and goes along the outer edge of its pixels.
+- **Count objects** gave an area that was too small for long, thin objects and for objects with an irregular outline. It did not find some long, straight objects at all. The outline now follows the object more closely and goes along the outer edge of its pixels. Thank you to [sakuramisakas-max](https://github.com/sakuramisakas-max) for this correction ([pull request 15](https://github.com/Jellono/MicroView/pull/15)).
+- **Count objects** gave an area that was too small for small objects with square corners. The area of each outline is now the pixel count of the object.
 
 ## [1.7.0] - 2026-12-28
 

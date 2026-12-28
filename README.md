@@ -228,6 +228,12 @@ Contributions are welcome. The `main` branch is protected: push your work to a b
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
+### Contributors
+
+Thank you to each person who made Micro View better.
+
+- [sakuramisakas-max](https://github.com/sakuramisakas-max): the correct area of long, thin objects in **Count objects** ([pull request 15](https://github.com/Jellono/MicroView/pull/15)).
+
 ## License
 
 [MIT](LICENSE). Copyright (c) 2026 David Libby and Micro View contributors.
