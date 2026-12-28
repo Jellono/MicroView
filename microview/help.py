@@ -631,6 +631,8 @@ TIPS = {
                "pictures and projects stay as they are.", None),
     "focus_meter": ("Focus meter", "Turn the focus wheel until the bar is as long as it gets. Click the bar to start "
                     "over with a new part.", "focus"),
+    "fps": ("Frame rate (FPS)", "How many pictures the camera really gives in one second. A dark picture or a high "
+            "resolution can make it lower. It shows -- when no camera is connected.", None),
     "gallery": ("Recent pictures", "Click a picture to open it and measure on it. Right-click to find the file in its "
                 "folder.", None),
 

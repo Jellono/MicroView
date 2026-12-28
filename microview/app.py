@@ -885,6 +885,21 @@ def merge_settings(cfg, saved, skip=()):
                 cfg[k] = v
 
 
+def fps_text(connected, fps, age):
+    """Return the text of the frame rate display.
+
+    connected  True while the camera gives frames.
+    fps        the measured frame rate, or 0 when the first measurement is not ready.
+    age        the time since the newest frame, in seconds. After one second without a frame,
+               the measured rate is no longer true, so the display shows 0.
+    """
+    if not connected:
+        return "FPS  --"
+    if age > 1:
+        return "FPS  0"
+    return f"FPS  {fps:.0f}" if fps else "FPS  …"
+
+
 def safe_name(s):
     """Return s made safe for a file name: other characters become "_", and at most 50 characters stay."""
     return re.sub(r"[^\w\-]+", "_", s).strip("_")[:50]
@@ -899,7 +914,8 @@ class Camera(threading.Thread):
         frame      the newest raw frame (BGR), or None before the first one. Each frame is a
                    new array that is never changed afterward, so a reader can keep using it.
         seq        a counter that goes up with each new frame.
-        fps        the measured frame rate.
+        fps        the measured frame rate, or 0 before the first measurement of a connection.
+        seen       the time of the newest frame, from time.time().
         connected  True while frames arrive.
         status     a sentence for the status line of the window.
         names      the names of all cameras found at the last connection, for the camera list.
@@ -919,7 +935,7 @@ class Camera(threading.Thread):
         """
         super().__init__(daemon=True)
         self.device, self.res, self.gen = device, res, 0
-        self.frame, self.seq, self.fps = None, 0, 0.0
+        self.frame, self.seq, self.fps, self.seen = None, 0, 0.0, 0.0
         self.connected, self.status, self.names = False, "Starting…", []
         self.sizes, self.using = [], None
         self.quit = threading.Event()
@@ -975,7 +991,7 @@ class Camera(threading.Thread):
         if idx is None:
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
             return
-        self.status = "Connecting…"
+        self.status, self.fps = "Connecting…", 0.0
         # The size list helps the user, but the picture works without it. So an error here
         # must not stop the connection.
         try:
@@ -1029,7 +1045,7 @@ class Camera(threading.Thread):
                 if not self.connected and probe.mean() < 3 and now - t0 < 6:
                     self.status = "Warming up…"
                     continue
-                self.frame, self.seq, self.connected = f, self.seq + 1, True
+                self.frame, self.seq, self.seen, self.connected = f, self.seq + 1, now, True
                 n += 1
                 if now - t0 >= 1:
                     self.fps, t0, n = n / (now - t0), now, 0
@@ -1548,8 +1564,15 @@ class App:
         self.focus_cv.bind("<Button-1>", lambda e: setattr(self, "focus_peak", 1.0))
 
         # ---- bottom: the status line, and above it the gallery with a fixed height
-        self.status = ttk.Label(r, padding=(8, 4), anchor="w")
-        self.status.pack(side="bottom", fill="x")
+        # The frame rate has its own label, so a message in the status line does not hide it.
+        # It is packed first, so a long message is cut off and not the frame rate.
+        line = ttk.Frame(r)
+        line.pack(side="bottom", fill="x")
+        self.fps_lbl = ttk.Label(line, padding=(8, 4), width=9, anchor="e")
+        self.fps_lbl.pack(side="right")
+        self.helper.tip(self.fps_lbl, "fps")
+        self.status = ttk.Label(line, padding=(8, 4), anchor="w")
+        self.status.pack(side="left", fill="x", expand=True)
         self.gal = tk.Frame(r, bg=BG, height=84)
         self.gal.pack(side="bottom", fill="x")
         self.gal.pack_propagate(False)
@@ -4288,11 +4311,14 @@ class App:
     def slow_update(self):
         """The updates that do not need to run for every frame. tick() calls this five times a second.
 
-        In order: the focus meter, the histogram, the calibration line of the Measure tab,
+        In order: the frame rate, the focus meter, the histogram, the calibration line of the Measure tab,
         the recording time on the button, the periodic project sync, and last the status
         line. The status line is left alone while a message from say() is still showing.
         """
         e = self.eng
+        cam = self.cam
+        self.fps_lbl.config(text=fps_text(cam.connected, cam.fps, time.time() - cam.seen),
+                            foreground=FG if cam.connected else DIM)
         # Focus meter. The score has no fixed top value, so the bar shows the score as a
         # share of the best score seen (focus_peak). The peak fades slowly (0.2 % per call),
         # so the bar adapts to a new part without a click on it.

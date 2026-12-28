@@ -117,7 +117,7 @@ To stop the check at each start, click **Help**, then **Check at each start**.
 | 5 | Scale bar | Shows the real size, after you calibrate. |
 | 6 | Tabs | Image, Measure, Capture, Inspect and Compare. |
 | 7 | Recent pictures | Your newest snapshots. Click one to open it. |
-| 8 | Status line | Camera state, picture size, frame rate and zoom. |
+| 8 | Status line | Camera state, picture size and zoom. The frame rate (**FPS**) is at the right end and always stays visible. |
 
 ---
 
