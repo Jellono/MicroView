@@ -5,6 +5,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Line up with the reference** (Compare tab): the app moves and turns the picture to fit the reference. The edges that are only in one picture do not count. If there is no reliable match, the app shows a message.
+- **Areas to check** (Compare tab): mark areas on the reference, each with a name and a limit. So the alarm finds one small missing part. The inspection log shows the result of each area.
+- **Save reference…** keeps the reference and its areas in one file.
+
 ### Changed
 
 - **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.

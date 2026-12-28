@@ -374,27 +374,70 @@ def read_code(img):
 
 
 # ------------------------------------------------------------ difference to the reference
-def difference(img, ref, level=30):
+def difference(img, ref, level=30, valid=None, w=320):
     """Compare a part with the reference part.
 
     img, ref  two pictures of one size.
     level     how much the brightness must differ (0 to 255) to count.
+    valid     a mask of the same size, 255 where img shows the part. After the two pictures are
+              lined up, a strip at the edges is only in one of them, and it must not count.
+    w         the width of the mask. A larger one sees smaller parts.
 
     Returns (percent, mask): the part of the picture that differs, in percent, and a small
-    mask (320 pixels wide, 255 where the pictures differ). Small differences from noise and
+    mask (w pixels wide, 255 where the pictures differ). Small differences from noise and
     from a position that is off by a pixel are removed first.
     """
-    w = 320
     h = max(8, round(w * img.shape[0] / img.shape[1]))
     a, b = (cv2.GaussianBlur(cv2.resize(grey(p), (w, h), interpolation=cv2.INTER_AREA), (5, 5), 0) for p in (img, ref))
     mask = (cv2.absdiff(a, b) > level).astype(np.uint8) * 255
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    return 100.0 * cv2.countNonZero(mask) / mask.size, mask
+    if valid is None:
+        return 100.0 * cv2.countNonZero(mask) / mask.size, mask
+    seen = small_valid(valid, w, h)
+    mask &= seen
+    return 100.0 * cv2.countNonZero(mask) / max(1, cv2.countNonZero(seen)), mask
 
 
-def highlight(img, ref, level=30):
-    """Return img with the areas that differ from ref marked in red, with a red outline."""
-    _, mask = difference(img, ref, level)
+def small_valid(valid, w, h):
+    """Return the mask "valid" in the size of a difference mask, without the blurred strip at its edge."""
+    seen = (cv2.resize(valid, (w, h), interpolation=cv2.INTER_AREA) == 255).astype(np.uint8) * 255
+    return cv2.erode(seen, np.ones((7, 7), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=255)
+
+
+def check_areas(img, ref, areas, valid=None):
+    """Compare only the marked areas of a part with the reference part.
+
+    areas  a list of dicts with "box" (x0, y0, x1, y1) in pixels of the reference, and "limit",
+           the largest difference in percent that is still good.
+
+    Returns a list with (percent, alarm) for each area. Both are None when less than half of
+    the area is in view: then the app cannot tell if the part is good.
+    A small part is a large share of its own area. So this finds a missing part that is too
+    small for the difference of the full picture.
+    """
+    if not areas:
+        return []
+    _, mask = difference(img, ref, valid=valid, w=640)
+    h, w = mask.shape
+    seen = np.full((h, w), 255, np.uint8) if valid is None else small_valid(valid, w, h)
+    sx, sy = w / ref.shape[1], h / ref.shape[0]
+    out = []
+    for a in areas:
+        x0, y0, x1, y1 = a["box"]
+        x0, y0 = max(0, int(x0 * sx)), max(0, int(y0 * sy))
+        x1, y1 = min(w, max(x0 + 1, math.ceil(x1 * sx))), min(h, max(y0 + 1, math.ceil(y1 * sy)))
+        size, view = max(0, x1 - x0) * max(0, y1 - y0), cv2.countNonZero(seen[y0:y1, x0:x1]) if x1 > x0 and y1 > y0 else 0
+        if not size or view < size / 2:
+            out.append((None, None))
+            continue
+        pct = 100.0 * cv2.countNonZero(mask[y0:y1, x0:x1]) / view
+        out.append((pct, pct > a["limit"]))
+    return out
+
+
+def highlight(img, ref, level=30, valid=None):
+    """Return img with the areas that differ from ref marked in red, with a red outline. valid: see difference()."""
+    _, mask = difference(img, ref, level, valid)
     mask = cv2.resize(mask, img.shape[1::-1], interpolation=cv2.INTER_NEAREST)
     out = img.copy()
     red = np.zeros_like(img)

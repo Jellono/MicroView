@@ -735,7 +735,7 @@ TIPS = {
                                "box.", None),
     "Report as PDF": ("PDF report", "Makes the report as a PDF file with six parts on a page, and opens it.", None),
     "alarm": ("Difference alarm", "With a reference set, the app measures how much of the picture differs from it. "
-              "Above this limit the value turns red, and the result log gets a note.", None),
+              "Above this limit the value turns red, and the result log gets a note. For a small part, use an area.", None),
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
     "PASS": ("PASS", "Logs a good part and saves its picture.", "pass"),
@@ -747,6 +747,20 @@ TIPS = {
     "Use current view": ("Set the reference", "Put a known good part under the lens and click this. Then swap in the "
                          "part you want to check.", "reference"),
     "Load…": ("Load a reference", "Uses a saved picture of a good part.", None),
+    "Line up with the reference": ("Line up with the reference",
+        "Moves and turns the picture until it fits the reference, so a part that is not in exactly "
+        "the same position gives no false alarm. The zoom must be the same.", None),
+    "Save reference…": ("Save the reference",
+        "Saves the reference picture with its areas in one file. Load… brings both back.", None),
+    "areas": ("Areas to check",
+        "Each area has its own limit. A small missing part is a large share of its own area, so the "
+        "app can find it. Double-click an area to change it.", None),
+    "Add area…": ("Add an area",
+        "Shows the reference. Drag a box around one part, then type a name and a limit.", None),
+    "Change area…": ("Change an area",
+        "Changes the name and the limit of the area that is selected in the list.", None),
+    "Remove area": ("Remove an area",
+        "Removes the area that is selected in the list.", None),
     "Clear": ("Clear the reference", "Switches comparing off.", None),
     "compare_mode": ("Compare style", "Line the parts up in Split or Blend first. Highlight marks what differs in red. Difference and Blink make "
                      "changes jump out.", "compare"),

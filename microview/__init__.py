@@ -7,6 +7,7 @@ The package has these modules:
     calibration  printable calibration grids, written as PDF
     themes       the colour themes
     analysis     edge snap, object count, lens correction, code reader, difference, PDF report
+    align        lines up a picture with the reference picture
     stitch       live stitching: one large picture from a moving part
     single       one window for each settings folder: a second start shows the open window
     paths        where the app keeps its files, and how it opens a file in another program

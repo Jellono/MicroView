@@ -36,7 +36,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - **Capture**: snapshots, video, time-lapse, and focus stacking with a height map
 - **Live stitching**: slide a large part below the lens and get one large picture that you can measure
 - **Inspection**: pass/fail log (CSV), reports as a web page or PDF, part names from a QR code or barcode
-- **Compare**: split, blend, difference, highlight or blink against a reference picture, with a difference alarm
+- **Compare**: split, blend, difference, highlight or blink against a reference picture, with a difference alarm. The app lines the part up with the reference and checks each marked area
 - **Projects**: one file with the settings, calibrations, pictures and videos of a job
 - **Calibration grids**: print a page of 1 cm or 1 inch squares when you have no ruler
 - **Themes**: eight colour themes, light and dark, plus one that follows Windows
@@ -207,7 +207,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `single.py` (one window for each settings folder) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `align.py` (line up with the reference), `single.py` (one window for each settings folder) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |
