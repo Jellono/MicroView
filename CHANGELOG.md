@@ -3,6 +3,14 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.
+- When **Auto** finds no known microscope, the app asks "Which camera is your microscope?" and shows the cameras. It does not open a webcam that you did not select.
+- macOS: **Auto** no longer opens the first camera without a question, because that is usually the webcam.
+
 ## [1.7.1] - 2026-12-28
 
 ### Fixed

@@ -150,7 +150,7 @@ If the list of Python packages changed, the app shows the command to install the
 
 Micro View is built for a round 3.56" 500x digital microscope (USB ID `349C:3601`, shown by Windows as "HD video"). Choose **PC Camera** on the microscope's own screen when you plug it in.
 
-You can pick another camera in the Capture tab, but other models have not been tested.
+Other microscopes work too when the system shows them as a camera. The app asks you one time which camera is your microscope. After that, **Auto** finds it. One other model was tested: "H1612 Camera" (USB ID `0AC8:3420`).
 
 ## Calibrate before you measure
 
@@ -196,8 +196,8 @@ For a portable copy, set the environment variable `MICROVIEW_HOME` to a folder. 
 The app has code for macOS and Linux, but it has **not been tested** on them with a microscope. Windows is the only tested system. The [requirements](#requirements) list what each system needs.
 
 - Settings and log go to `~/Library/Application Support/MicroView` (macOS) or `~/.config/MicroView` (Linux).
-- Linux: "Auto" finds the microscope by its USB ID.
-- macOS: the system asks for permission to use the camera at the first start. The camera list shows "Camera 0" to "Camera 3", because macOS gives no names. "Auto" uses the first camera.
+- Linux: "Auto" finds the microscope by its USB ID, as on Windows.
+- macOS: the system asks for permission to use the camera at the first start. The camera list shows "Camera 0" to "Camera 3", because macOS gives no names. The app asks you which one is the microscope, and remembers it.
 - The buttons and fonts can look different from the pictures in the guide.
 
 Please open an issue to report what works and what does not.

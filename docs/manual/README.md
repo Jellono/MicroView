@@ -359,7 +359,14 @@ Click **Record** on the toolbar, or press <kbd>V</kbd>. Click again to stop and 
 
 ### Camera
 
-**Auto** finds the microscope and does not open a webcam.
+**Auto (microscope)** looks for these cameras, in this order:
+
+1. The camera that you selected last and that gave a picture.
+2. The microscope model with the USB ID `349C:3601`.
+
+If **Auto** finds neither, the app asks "Which camera is your microscope?" Click the name of your microscope. The app remembers it, so **Auto** finds it the next time.
+
+**Auto** does not open a webcam that you did not select. If you select a webcam by name, **Auto** remembers the webcam. Select your microscope again to correct this.
 
 The second list shows all the picture sizes that the connected camera has, the largest first. A larger size shows more detail, but it can be slower. If the camera does not have the size that you used before, the app uses the nearest smaller one.
 
@@ -624,6 +631,7 @@ The app changes at once. The theme is saved for your user account on this comput
 | What you see | What to do |
 |---|---|
 | "Microscope not found" | Examine the cable. Turn the microscope on. Select **PC Camera** on its screen, not storage. The app keeps looking, so you do not need to start it again. |
+| "Which camera is your microscope?" | The app does not know this microscope. Click its name. If it is not in the list, plug it in and select **PC Camera** on its screen. |
 | "Can't open the camera" | A different program uses the camera. Close other camera apps. |
 | A second start opens no new window | Only one window can use the microscope. Micro View shows the window that is already open. |
 | "Micro View is already open, but its window does not answer" | Wait a moment. Start Micro View again. If that does not help, end Micro View in the task manager of your computer. |

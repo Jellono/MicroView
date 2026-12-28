@@ -97,8 +97,8 @@ from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_o
 SETTINGS_FILE = paths.settings_file()
 ICON = Path(__file__).resolve().parent / "icon.ico"      # the app icon; icon.png lies next to it
 LOG_FILE = paths.log_file()
-# The USB vendor and product id of the microscope. Windows puts them in the device path of the
-# camera, so "Auto" can find the microscope and never opens a webcam by mistake.
+# The USB vendor and product id of the microscope that "Auto" knows without help. Windows puts
+# them in the device path of the camera. All other models: see auto_camera().
 MICROSCOPE_ID = "vid_349c&pid_3601"
 AUTO = "Auto (microscope)"
 # The sizes to offer when the camera does not tell which sizes it has. See camera_sizes().
@@ -107,7 +107,8 @@ RESOLUTIONS = ["1920x1080", "1280x720", "640x480"]
 UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
-LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check")
+LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
+              "microscope")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -137,7 +138,7 @@ def list_cameras_other():
     camera gets ("Camera", ""), so the positions stay right.
 
     macOS gives no list without an extra package. So this function offers four numbered
-    cameras, with no USB ids. "Auto" then takes the first one (see Camera._find).
+    cameras, with no USB ids. The app then asks the user which one is the microscope.
     """
     if not sys.platform.startswith("linux"):
         return [(f"Camera {i}", "") for i in range(4)]
@@ -281,6 +282,23 @@ def camera_id(name, path):
     """
     m = re.search(r"vid_[0-9a-f]{4}&pid_[0-9a-f]{4}", path.lower())
     return m.group() if m else name
+
+
+def auto_camera(cams, remembered):
+    """Return the number of the camera that "Auto" uses, or None when no camera is known to be a microscope.
+
+    cams        the result of list_cameras().
+    remembered  the camera_id() of the last camera that the user selected and that gave a
+                picture, or "".
+
+    The remembered camera comes first, then the model with MICROSCOPE_ID. Any other camera can
+    be the webcam of a laptop. The app must not start that one without a question.
+    """
+    ids = [camera_id(*c) for c in cams]
+    for wanted in (remembered, MICROSCOPE_ID):
+        if wanted and wanted in ids:
+            return ids.index(wanted)
+    return None
 
 
 def camera_sizes(index):
@@ -939,21 +957,26 @@ class Camera(threading.Thread):
                    differs from res when the camera does not have the wanted size.
         source     (camera_id(), name) of the camera that gave the newest frame, or ("", "")
                    before the first frame. A new camera sets it together with its first frame.
+        choices    the names of the cameras that the user can select from, when "Auto" does not
+                   know which one is the microscope. Empty in all other cases.
+    The UI thread also sets microscope, the camera_id() that "Auto" looks for first.
     The UI thread changes the device or resolution with configure(), and stops the thread with
     quit.set(). The thread is a daemon, so a blocked camera driver cannot keep the app alive.
     """
 
-    def __init__(self, device=AUTO, res=RESOLUTIONS[0]):
+    def __init__(self, device=AUTO, res=RESOLUTIONS[0], microscope=""):
         """Prepare the thread. Call start() to begin.
 
         device  AUTO, or the name of a camera as list_cameras() gives it.
         res     the wanted resolution as text, for example "1920x1080".
+        microscope  the camera_id() that "Auto" looks for first, or "".
         """
         super().__init__(daemon=True)
         self.device, self.res, self.gen = device, res, 0
         self.frame, self.seq, self.fps, self.seen = None, 0, 0.0, 0.0
         self.connected, self.status, self.names = False, "Starting…", []
         self.sizes, self.using = [], None
+        self.microscope, self.choices = microscope, []
         self.found = self.source = ("", "")        # found: the camera of the present connection
         self.quit = threading.Event()
 
@@ -965,25 +988,31 @@ class Camera(threading.Thread):
         """
         self.device, self.res = device, res
         self.gen += 1
-        self.using = None
+        self.using, self.choices = None, []
 
     def _find(self):
         """Return the OpenCV number of the wanted camera, or None when it is not connected.
 
-        With AUTO the camera is the one whose device path holds the USB id of the microscope.
-        Otherwise it is the first camera with the chosen name. Also refreshes self.names, and
-        puts the identity of the camera in self.found.
+        With AUTO this is the camera from auto_camera(). Otherwise it is the first camera with
+        the chosen name. Also refreshes self.names and self.choices, and puts the identity of
+        the camera in self.found.
         """
         cams = list_cameras()
         self.names = [n for n, _ in cams]
-        for i, (name, path) in enumerate(cams):
-            if (MICROSCOPE_ID in path.lower()) if self.device == AUTO else name == self.device:
-                self.found = camera_id(name, path), name
-                return i
-        if self.device == AUTO and cams and not any(path for _, path in cams):
-            self.found = camera_id(*cams[0]), cams[0][0]
-            return 0                      # this system gives no USB ids (macOS): take the first camera
-        return None
+        auto = self.device == AUTO
+        if auto:
+            i = auto_camera(cams, self.microscope)
+        else:
+            i = self.names.index(self.device) if self.device in self.names else None
+        if i is not None:
+            self.found, self.choices = (camera_id(*cams[i]), cams[i][0]), []
+        # Do not ask when the microscope gave a picture before: it is only disconnected now.
+        elif auto and self.source[0] not in (self.microscope or MICROSCOPE_ID, MICROSCOPE_ID):
+            # ("Camera", "") is a number without a camera, see list_cameras().
+            self.choices = list(dict.fromkeys(n for n, path in cams if (n, path) != ("Camera", "")))
+        else:
+            self.choices = []
+        return i
 
     def run(self):
         """The body of the camera thread: connect, and connect again after each loss, until quit is set.
@@ -1010,6 +1039,8 @@ class Camera(threading.Thread):
         gen, idx = self.gen, self._find()
         if idx is None:
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
+            if self.device == AUTO and self.names:
+                self.status += ", or select a camera in the Capture tab"
             return
         self.status, self.fps = "Connecting…", 0.0
         # The size list helps the user, but the picture works without it. So an error here
@@ -1365,7 +1396,8 @@ class App:
         self.cfg = self.load_settings()
         self.uiq = queue.Queue()
         self.io = ThreadPoolExecutor(1)
-        self.cam = camera or Camera(self.cfg["device"], self.cfg["res"])
+        self.cam = camera or Camera(self.cfg["device"], self.cfg["res"], self.cfg["microscope"])
+        self.chosen = self.cfg["device"]  # the camera that the user of this computer selected, see remember_camera()
         self.eng = Engine(self.cam, lambda m: self.uiq.put(lambda: self.say(m, True)))
         self.eng.adj = dict(self.cfg["adj"])
         self.eng.orient = tuple(self.cfg["orient"])
@@ -1440,13 +1472,14 @@ class App:
             project       the path of the open project, or ""
             recent        the paths of the last projects, newest first
             update_check  ask GitHub for a newer version at each start
+            microscope    the camera_id() that "Auto" looks for first, or "", see remember_camera()
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
-                   snap=False, lens=0.0, alarm=2.0, update_check=True)
+                   snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="")
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -1613,6 +1646,8 @@ class App:
         self.cv = tk.Canvas(r, bg=STAGE, highlightthickness=0, cursor="crosshair")
         self.cv.pack(fill="both", expand=True)
         self.img_item = self.cv.create_image(0, 0, anchor="nw")
+        self.ask_box = tk.Frame(r, bg=PANEL, padx=18, pady=14, highlightthickness=1, highlightbackground=ACC)
+        self.asked = []                   # the cameras that the question shows, see ask_camera()
         for name, fn in (("Image", self.tab_image), ("Measure", self.tab_measure), ("Capture", self.tab_capture),
                          ("Inspect", self.tab_inspect), ("Compare", self.tab_compare)):
             f = ttk.Frame(self.side, padding=10)
@@ -2474,8 +2509,52 @@ class App:
     def reconfigure(self):
         """Use the camera and the resolution chosen in the Capture tab. The camera thread connects again."""
         self.cfg["device"], self.cfg["res"] = self.dev.get(), self.res.get()
+        self.chosen = self.dev.get()
         self.cam.configure(self.dev.get(), self.res.get())
         self.fit = True
+
+    def remember_camera(self):
+        """Note the camera in use as the microscope for "Auto". slow_update() calls this.
+
+        Only a camera that the user selected by name and that gives a picture counts. A camera
+        that came with the settings of a project does not count: the project can come from a
+        different computer.
+        """
+        ident, name = self.cam.source
+        if self.cam.connected and ident and name == self.dev.get() == self.chosen and ident != self.cfg["microscope"]:
+            self.cfg["microscope"] = self.cam.microscope = ident
+            self.save_settings()
+
+    def ask_camera(self):
+        """Show or hide the question "Which camera is your microscope?" over the picture. slow_update() calls this.
+
+        The question is not a dialog, so the user can still open a picture or a project. It goes
+        away by itself when the microscope is connected.
+        """
+        names = self.cam.choices[:6] if self.review is None and self.dev.get() == AUTO else []
+        if names == self.asked:
+            return
+        self.asked = names
+        for w in self.ask_box.winfo_children():
+            w.destroy()
+        if not names:
+            return self.ask_box.place_forget()
+
+        def pick(name):
+            self.dev.set(name)
+            self.reconfigure()
+
+        for text, font in (("Which camera is your microscope?", ("Segoe UI", 12, "bold")),
+                           ("If it is not in this list, plug it in and choose PC Camera on its screen.\n"
+                            "Micro View remembers your choice.", ("Segoe UI", 9))):
+            tk.Label(self.ask_box, text=text, font=font, bg=PANEL, fg=FG, justify="left").pack(anchor="w", pady=(0, 6))
+        for n in names:
+            # after(): the click removes this button, and that must not happen in its own command
+            b = ttk.Button(self.ask_box, text=n, takefocus=0, command=lambda n=n: self.root.after(1, pick, n))
+            self.helper.tip(b, "device", register=False)
+            b.pack(fill="x", pady=2)
+        self.ask_box.place(in_=self.cv, relx=0.5, rely=0.5, anchor="center")
+        self.ask_box.lift()
 
     # ---- view
     # Two coordinate systems are in use:
@@ -4024,7 +4103,7 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()
@@ -4442,10 +4521,13 @@ class App:
         In order: the frame rate, the focus meter, the histogram, the calibration line of the Measure tab,
         the recording time on the button, the periodic project sync, and last the status
         line. The status line is left alone while a message from say() is still showing.
-        Before all that: come to the front when the user started Micro View a second time.
+        Before all that: come to the front when the user started Micro View a second time, and
+        the question and the memory for the camera.
         """
         if self.only.asked():
             self.come_front()
+        self.remember_camera()
+        self.ask_camera()
         e = self.eng
         cam = self.cam
         self.fps_lbl.config(text=fps_text(cam.connected, cam.fps, time.time() - cam.seen),

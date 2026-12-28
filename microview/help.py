@@ -692,7 +692,9 @@ TIPS = {
     "Crosshair": ("Crosshair  (C)", "Marks the exact centre, handy for lining parts up.", "cross"),
     "Grid": ("Grid  (G)", "Evenly spaced lines. In real units once you've calibrated.", "grid"),
 
-    "device": ("Camera", "Auto always finds the microscope and never opens a webcam.", None),
+    "device": ("Camera", "Auto finds the microscope that you used last, and the model that Micro View knows (USB ID "
+               "349C:3601). If it finds neither, it asks you to choose a camera. It never opens a webcam "
+               "that you did not choose.", None),
     "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A larger "
                    "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
                    "was made in.", None),
