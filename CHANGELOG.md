@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - **Resolution** (Capture tab): the list shows all the picture sizes that the connected camera has, for example 3840x2160. Before, the list always had the same three sizes. If a camera does not have the saved size, the app uses the nearest smaller one.
+- **Calibration**: each calibration now belongs to the microscope that made it. With a different microscope, the app shows a warning and gives sizes in pixels. You can add a note about the zoom position and the focus height.
+- A calibration from an older version does not say which microscope made it. Click **Use with this microscope** (Measure tab) one time to use it again.
 
 ### Fixed
 

@@ -677,10 +677,13 @@ TIPS = {
     "Clear marks": ("Clear marks  (Delete)", "Removes all marks from this picture. This can't be undone.", "clear"),
     "Copy values": ("Copy values", "Copies all measurements, ready to paste into a spreadsheet.", "copy"),
     "colours": ("Mark colour", "The colour for the next mark you draw.", "colours"),
-    "cal_list": ("Saved calibrations", "Choose the one that matches your current focus and stand height.", None),
+    "cal_list": ("Saved calibrations", "Choose the one that matches your current focus and stand height. The app uses "
+                 "it only with the microscope and the resolution it was made with.", None),
     "Calibrate…": ("Calibrate", "Click this, drag along a ruler, then type the real length. Do it again whenever the "
                    "focus or stand height changes.", "calibrate"),
     "Remove": ("Remove calibration", "Deletes the calibration selected above.", None),
+    "Use with this microscope": ("Use with this microscope", "Connects a calibration from an older version to the "
+                                 "microscope in use. Do this only if you made it with this microscope.", None),
     "Print calibration grid…": ("Print calibration grid", "Prints a page of 1 cm or 1 inch squares with fine ticks, "
                                 "to calibrate with when you have no ruler. Print it at 100% and check it with a "
                                 "ruler.", None),
@@ -902,14 +905,12 @@ class Help:
         not do what it normally does (for example: not calibrated, so sizes show in pixels).
         """
         a, e = self.app, self.app.eng
-        c = a.cfg["cals"].get(a.cal.get())
         if key in e.adj and key in a.sliders:
             v, n = e.adj[key], self.demos.c.DEFAULT_ADJ[key]
             return f"Now {v:.2f}" + (" (normal)" if abs(v - n) < 0.005 else f", normal is {n:.2f}")
         if key in ("Distance", "Rectangle", "Circle", "Area", "units", "Scale bar (needs calibration)",
                    "Calibrate…", "cal_list", "Copy values") and a.mmpp() is None:
-            return (f"'{a.cal.get()}' was made at {c['res']}, so sizes show in pixels now." if c and a.review is None
-                    else "Not calibrated yet, so sizes show in pixels.")
+            return (a.cal_problem() if a.review is None else "") or "Not calibrated yet, so sizes show in pixels."
         if key in ("Calibrate…", "cal_list") and a.mmpp():
             return f"In use: 1 mm = {1 / a.mmpp():.0f} px"
         if key == "Freeze" and e.still is not None:
