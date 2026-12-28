@@ -1590,7 +1590,8 @@ class App:
         # ---- bottom: the status line, and above it the gallery with a fixed height
         # The frame rate has its own label, so a message in the status line does not hide it.
         # It is packed first, so a long message is cut off and not the frame rate.
-        line = ttk.Frame(r)
+        # fullscreen() hides and shows the frame as a whole, so both labels keep their places.
+        line = self.status_line = ttk.Frame(r)
         line.pack(side="bottom", fill="x")
         self.fps_lbl = ttk.Label(line, padding=(8, 4), width=9, anchor="e")
         self.fps_lbl.pack(side="right")
@@ -4356,12 +4357,12 @@ class App:
         self.is_full = not self.is_full
         self.root.attributes("-fullscreen", self.is_full)
         if self.is_full:
-            for w in (self.bar, self.side, self.gal, self.status):
+            for w in (self.bar, self.side, self.gal, self.status_line):
                 w.pack_forget()
         else:
             self.cv.pack_forget()
             self.bar.pack(fill="x")
-            self.status.pack(side="bottom", fill="x")
+            self.status_line.pack(side="bottom", fill="x")
             self.gal.pack(side="bottom", fill="x")
             self.side.pack(side="right", fill="y")
             self.cv.pack(fill="both", expand=True)
