@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- `tools/make_wiki.py` builds the wiki pages from the manual, the README and `CONTRIBUTING.md`.
+
 ### Changed
 
 - **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.

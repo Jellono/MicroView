@@ -59,9 +59,31 @@ python -m microview
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/guide.html` | The guide that F1 opens |
+| `tools/make_wiki.py` | Builds the wiki pages |
 | `tests/` | Automated tests |
 
 When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.
+
+## Build the wiki
+
+The wiki pages come from the manual, `README.md` and this file. Do not change them on GitHub, because the next build replaces them. Change the source and build the wiki again:
+
+1. Get a copy of the wiki, next to the repository:
+
+   ```
+   git clone https://github.com/Jellono/MicroView.wiki.git ../MicroView.wiki
+   ```
+
+2. Build the pages:
+
+   ```
+   python tools/make_wiki.py ../MicroView.wiki
+   ```
+
+3. Look at the changes with `git diff` in the folder of the wiki.
+4. Commit and push them there. Only the maintainer does this, after the change of the manual is in `main`.
+
+The script stops with a message when a link or a picture does not work. If you add a section to the manual, also add it to `PAGES` in the script.
 
 ## Make a release
 
