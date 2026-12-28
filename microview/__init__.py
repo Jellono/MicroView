@@ -1,6 +1,6 @@
 """Micro View - an app to view, measure and inspect parts with a USB microscope.
 
-The package has four modules:
+The package has these modules:
     app          the main window, the camera and engine threads, and all tools
     help         tooltips with moving pictures, the guided tour and the Help menu
     project      project files: one SQLite file with the settings and all captures
@@ -8,6 +8,7 @@ The package has four modules:
     themes       the colour themes
     analysis     edge snap, object count, lens correction, code reader, difference, PDF report
     stitch       live stitching: one large picture from a moving part
+    single       one window for each settings folder: a second start shows the open window
     paths        where the app keeps its files, and how it opens a file in another program
     update       asks GitHub for a newer version, and updates this copy of the app
 

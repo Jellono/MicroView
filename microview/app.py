@@ -85,6 +85,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
 
 from . import __version__, analysis, calibration, paths, themes
 from . import help as help_module
+from . import single
 from . import stitch as stitch_module
 from . import update as update_module
 from .help import Help
@@ -1352,13 +1353,15 @@ class App:
         helper    the Help object: tooltips, tour and Help menu.
     """
 
-    def __init__(self, root, camera=None):
+    def __init__(self, root, camera=None, only=None):
         """Build the window, start the worker threads and open the last project again.
 
         root    the Tk root window.
         camera  a Camera object to use. Without it the app makes one from the settings.
+        only    the single.OneWindow of this program, from main(). A second start asks through it.
         """
         self.root = root
+        self.only = only or single.OneWindow(SETTINGS_FILE.parent)
         self.cfg = self.load_settings()
         self.uiq = queue.Queue()
         self.io = ThreadPoolExecutor(1)
@@ -3572,13 +3575,23 @@ class App:
                                         initialdir=str(SETTINGS_FILE.parent), mustexist=False)
             if not d:
                 return
+            # The new folder must belong to this window too, or a second start would not find it.
+            new = self.only if Path(d).resolve() == self.only.folder.resolve() else single.OneWindow(d)
+            if not new.claim():
+                return messagebox.showerror("File locations", "A different Micro View window uses this folder. "
+                                            "Close that window, or select a different folder.", parent=win)
             self.sync_cfg()
             self.save_settings()          # the copy must hold the settings as they are now
             try:
                 paths.move_data_dir(d)
             except OSError as e:
+                if new is not self.only:
+                    new.release()
                 return messagebox.showerror("File locations", f"Micro View cannot use this folder:\n\n{e}", parent=win)
             SETTINGS_FILE, LOG_FILE = paths.settings_file(), paths.log_file()
+            if new is not self.only:
+                self.only.release()
+                self.only = new
             self.save_settings()
             show()
             self.say("Settings folder changed. The log file moves there at the next start", secs=8)
@@ -4372,6 +4385,18 @@ class App:
         """Show the list of mouse and keyboard shortcuts (Help menu)."""
         messagebox.showinfo("Micro View help", HELP)
 
+    def come_front(self):
+        """Put the window in front of all others. The user started Micro View a second time."""
+        if self.root.state() == "iconic":
+            self.root.deiconify()
+        self.root.lift()
+        # Some systems ignore lift() for a window that is not active. A short time on top of
+        # all windows works there too.
+        self.root.attributes("-topmost", True)
+        self.root.after(200, lambda: self.root.attributes("-topmost", False))
+        if not self.root.tk.call("grab", "current"):          # an open dialog keeps the keyboard
+            self.root.focus_force()
+
     def tick(self):
         """The heartbeat of the UI thread. It runs about every 15 ms until the window closes.
 
@@ -4417,7 +4442,10 @@ class App:
         In order: the frame rate, the focus meter, the histogram, the calibration line of the Measure tab,
         the recording time on the button, the periodic project sync, and last the status
         line. The status line is left alone while a message from say() is still showing.
+        Before all that: come to the front when the user started Micro View a second time.
         """
+        if self.only.asked():
+            self.come_front()
         e = self.eng
         cam = self.cam
         self.fps_lbl.config(text=fps_text(cam.connected, cam.fps, time.time() - cam.seen),
@@ -4748,6 +4776,12 @@ def self_test(report=None):
     return 1 if problems else 0
 
 
+# The message of a second start when the open window does not answer.
+ALREADY_OPEN = ("Micro View is already open, but its window does not answer.\n\n"
+                "Wait a moment, then start Micro View again. If that does not help, end Micro View "
+                "in the task manager of your computer.")
+
+
 def main():
     """Start the app: set up the log file, make the Tk window, build App and run until the window closes.
 
@@ -4764,6 +4798,17 @@ def main():
         sys.exit(self_test(rest[0] if rest else None))
     moved = paths.migrate()               # settings of an older version, from the program folder
     SETTINGS_FILE, LOG_FILE = paths.settings_file(), paths.log_file()
+    # This comes before the log file is opened, because two programs cannot share it.
+    only = single.OneWindow(SETTINGS_FILE.parent)
+    found = only.start()
+    if found == single.SHOWN:
+        return
+    if found == single.BUSY:
+        root = tk.Tk()
+        root.withdraw()
+        messagebox.showerror("Micro View", ALREADY_OPEN, parent=root)
+        root.destroy()
+        return
     try:
         LOG_FILE.parent.mkdir(parents=True, exist_ok=True)
         handler = logging.handlers.RotatingFileHandler(LOG_FILE, maxBytes=300_000, backupCount=1, encoding="utf-8")
@@ -4800,12 +4845,13 @@ def main():
         messagebox.showerror("Micro View", f"{exc[1]}\n\nDetails are in the log file:\n{LOG_FILE}")
     root.report_callback_exception = failed
     try:
-        App(root)
+        app = App(root, only=only)
     except Exception as e:
         log.exception("startup")
         messagebox.showerror("Micro View", f"Could not start: {e}")
         sys.exit(1)
     root.mainloop()
+    app.only.release()                    # an update can wait for this to start the app again
 
 
 if __name__ == "__main__":

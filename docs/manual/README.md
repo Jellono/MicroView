@@ -624,7 +624,9 @@ The app changes at once. The theme is saved for your user account on this comput
 | What you see | What to do |
 |---|---|
 | "Microscope not found" | Examine the cable. Turn the microscope on. Select **PC Camera** on its screen, not storage. The app keeps looking, so you do not need to start it again. |
-| "Can't open the camera" | A different program uses the camera. Close other camera apps, or a second Micro View window. |
+| "Can't open the camera" | A different program uses the camera. Close other camera apps. |
+| A second start opens no new window | Only one window can use the microscope. Micro View shows the window that is already open. |
+| "Micro View is already open, but its window does not answer" | Wait a moment. Start Micro View again. If that does not help, end Micro View in the task manager of your computer. |
 | The camera keeps disconnecting | Use a different USB cable. Use a port on the computer, not a hub. |
 | Sizes show in pixels | No calibration is selected, or the calibration was made at a different resolution or with a different microscope. See [Calibrate](#5-calibrate). |
 | Sizes look wrong | The focus or the stand height changed. Calibrate again. |
