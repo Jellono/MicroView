@@ -11,6 +11,7 @@ How this file fits with the other files
                                It gets this module's functions through the "core" object.
     microview/calibration.py  writes the printable calibration grids (PDF).
     microview/project.py      the project file (*.mvproj), a SQLite file with settings and captures.
+    microview/update.py       asks GitHub for a newer version and updates this copy of the app.
 
 Main parts, in order
     1. Constants        file locations, the camera id, units, default adjustments.
@@ -53,8 +54,11 @@ import math
 import os
 import queue
 import re
+import shutil
 import sqlite3
+import subprocess
 import sys
+import tempfile
 import threading
 import time
 import tkinter as tk
@@ -82,6 +86,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
 from . import __version__, analysis, calibration, paths, themes
 from . import help as help_module
 from . import stitch as stitch_module
+from . import update as update_module
 from .help import Help
 from .stitch import Stitcher
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
@@ -100,7 +105,7 @@ RESOLUTIONS = ["1920x1080", "1280x720", "640x480"]
 UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
-LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme")
+LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1193,6 +1198,8 @@ class App:
         self.sync_busy, self.sync_t = False, 0.0
         self.discard = False              # True while closing a project without saving its settings
         self.unsaved, self.unsaved_t = False, 0.0     # what the badge shows, and when it was last checked
+        self.new_release = None           # the newer release that GitHub has, see check_update()
+        self.update_busy = False          # True while a check, a download or an update runs
         # The help module draws its animations with the real image and measuring functions of
         # this file. It cannot import this file (a .pyw is the start script, not a module), so
         # it gets all names of this file as one object.
@@ -1213,6 +1220,8 @@ class App:
         self.tick()
         if not self.cfg["toured"]:
             root.after(1500, self.helper.start)
+        if self.cfg["update_check"]:      # after the window is up, so a slow network delays nothing
+            root.after(4000, self.check_update)
 
     # ---- settings
     def load_settings(self):
@@ -1236,13 +1245,14 @@ class App:
             toured        the tour has run once
             project       the path of the open project, or ""
             recent        the paths of the last projects, newest first
+            update_check  ask GitHub for a newer version at each start
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
-                   snap=False, lens=0.0, alarm=2.0)
+                   snap=False, lens=0.0, alarm=2.0, update_check=True)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -1363,6 +1373,11 @@ class App:
         self.proj_lbl.pack(side="right", padx=4)          # packed early, so a narrow window never hides it
         self.proj_lbl.bind("<Button-1>", lambda e: self.project_files() if self.project else self.project_menu())
         self.helper.tip(self.proj_lbl, "project_badge")
+        # The update button. Its text changes, so it has a tip key of its own ("update").
+        self.upd_btn = ttk.Button(self.bar, command=self.update_click, takefocus=0)
+        self.upd_btn.pack(side="right", padx=4)           # also packed early, like the badge
+        self.helper.tip(self.upd_btn, "update")
+        self.show_update()
         self.button(self.bar, "Snapshot", self.snap, "Go.TButton").pack(side="left", padx=2)
         self.rec_btn = self.button(self.bar, "Record", self.toggle_rec)
         self.rec_btn.pack(side="left", padx=2)
@@ -1767,6 +1782,255 @@ class App:
                 if done:
                     self.uiq.put(lambda: done(res))
         self.io.submit(job)
+
+    # ---- updates. The work is in microview/update.py. These functions ask the user, show
+    # the progress, and close and start the app. Network work runs on a thread of its own,
+    # not on the file-work thread: a slow network must never hold up the saving of pictures.
+    def show_update(self):
+        """Set the update button: "Check version", or "New version 1.6.0" in green when GitHub has one."""
+        rel = self.new_release
+        self.upd_btn.config(text=f"New version {rel.version}" if rel else "Check version",
+                            style="Go.TButton" if rel else "TButton")
+
+    def update_click(self):
+        """The update button: offer the newer version when one is known, or else ask GitHub."""
+        if self.new_release:
+            self.offer_update()
+        else:
+            self.check_update(manual=True)
+
+    def check_update(self, manual=False):
+        """Ask GitHub for the newest release, without holding up the window.
+
+        manual  True when the user asked. The app then also says "no newer version" and
+                shows an error. The check at the start is quiet: a computer without
+                internet gets no message.
+        """
+        if self.update_busy:
+            return
+        self.update_busy = True
+        if manual:
+            self.say("Asking GitHub for the newest version…")
+
+        def work():
+            """Runs on its own thread. It passes the release, or the error text, to the UI thread via uiq."""
+            try:
+                rel, error = update_module.latest_release(), ""
+            except update_module.UpdateError as e:
+                rel, error = None, str(e)
+            self.uiq.put(lambda: self.update_checked(rel, error, manual))
+        threading.Thread(target=work, name="update-check", daemon=True).start()
+
+    def update_checked(self, rel, error, manual):
+        """The answer of GitHub is here: show it on the update button and in the status line.
+
+        rel     the newest release, or None when the check failed.
+        error   the reason of the failure, for the user.
+        manual  True when the user asked for the check, see check_update().
+        """
+        self.update_busy = False
+        if self.closing:
+            return
+        if rel is None:
+            log.info("update check failed: %s", error)
+            if manual:
+                self.say(error, True, 8)
+            return
+        self.new_release = rel if update_module.is_newer(rel.version) else None
+        self.show_update()
+        if self.new_release is None:
+            if manual:
+                self.say(f"Micro View {__version__} is the newest version")
+        elif manual:
+            self.offer_update()
+        else:
+            self.say(f"Micro View {rel.version} is available: click 'New version {rel.version}' at the top right",
+                     secs=12)
+
+    def offer_update(self):
+        """Tell the user what the update does to this copy of the app, and start it after a Yes."""
+        rel = self.new_release
+        if rel is None or self.update_busy:
+            return
+        kind, folder = update_module.install_kind(), update_module.app_dir()
+        how = {
+            "installer": "The app downloads the setup program and closes. The setup program then updates the "
+                         f"app in this folder and starts it again:\n\n{folder}",
+            "git": "This copy is a Git clone. The app runs 'git pull --ff-only' in this folder and starts "
+                   f"again:\n\n{folder}",
+            "source": "The app downloads the source files and replaces the files in this folder. Then it starts "
+                      f"again:\n\n{folder}",
+            "manual": "This copy cannot update itself. The app opens the download page in your browser.",
+        }[kind]
+        ask = "Open the download page now?" if kind == "manual" else "Update now?"
+        if not messagebox.askyesno("Micro View update", f"Micro View {rel.version} is available. This copy is "
+                                   f"version {__version__}.\n\n{how}\n\nYour settings, pictures and projects "
+                                   f"are not changed.\n\n{ask}", parent=self.root):
+            return
+        if kind == "installer" and not rel.setup_url:
+            messagebox.showinfo("Micro View update", "This release has no setup program yet. The app opens the "
+                                "download page in your browser.", parent=self.root)
+            kind = "manual"
+        if kind == "manual":
+            try:
+                paths.open_path(rel.page)
+            except OSError as e:
+                messagebox.showerror("Micro View update", f"Could not open the page:\n\n{rel.page}\n\n{e}",
+                                     parent=self.root)
+        elif kind == "installer":
+            self.update_download(rel.setup_url, rel.setup_name, rel.setup_size, rel.setup_sha,
+                                 lambda setup: self.update_leave(
+                                     update_module.installer_command(setup, update_module.app_dir())))
+        elif kind == "git":
+            self.update_git(rel)
+        else:
+            self.update_download(rel.source_url, f"MicroView-{rel.version}.zip", 0, "",
+                                 lambda zip_path: self.update_unpack(zip_path, rel))
+
+    def update_download(self, url, name, size, sha, done):
+        """Download an update file into a new temporary folder, with a small progress window.
+
+        url, size, sha  the address, the size and the SHA-256 sum, see update.download().
+        name            the file name to save under.
+        done            a function that gets the path of the complete file. It runs on the
+                        UI thread. It does not run when the download fails or the user
+                        clicks Cancel. The temporary folder is then removed.
+        """
+        try:
+            target = Path(tempfile.mkdtemp(prefix="MicroView-update-")) / name
+        except OSError as e:
+            messagebox.showerror("Micro View update", f"Could not make a temporary folder:\n\n{e}", parent=self.root)
+            return
+        self.update_busy = True
+        stop, state = threading.Event(), [0, size]        # state is [bytes done, bytes in total]
+        win = tk.Toplevel(self.root, bg=PANEL, padx=14, pady=12)
+        win.title("Micro View update")
+        win.transient(self.root)
+        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", stop.set)
+        text = ttk.Label(win, text=f"Downloading {name}…", width=52)
+        text.pack(anchor="w")
+        bar = ttk.Progressbar(win, length=380, mode="determinate" if size else "indeterminate", maximum=max(size, 1))
+        bar.pack(pady=8)
+        if not size:
+            bar.start(40)
+        ttk.Button(win, text="Cancel", command=stop.set, takefocus=0).pack(side="right")
+
+        def work():
+            """Runs on its own thread. error is "" for success and None when the user cancelled."""
+            try:
+                update_module.download(url, target, size, sha, cancelled=stop.is_set,
+                                       progress=lambda n, total: state.__setitem__(slice(None), [n, total]))
+                error = ""
+            except update_module.UpdateCancelled:
+                error = None
+            except update_module.UpdateError as e:
+                error = str(e)
+            self.uiq.put(lambda: finish(error))
+
+        def poll():
+            """Show the progress five times in a second, as long as the window is there."""
+            if not win.winfo_exists():
+                return
+            n, total = state
+            if total and str(bar.cget("mode")) != "determinate":      # the size came with the download
+                bar.stop()
+                bar.config(mode="determinate")
+            if total:
+                bar.config(maximum=total, value=n)
+            text.config(text=f"Downloading {name}:  {n / 1e6:.1f} MB" + (f" of {total / 1e6:.1f} MB" if total else ""))
+            win.after(200, poll)
+
+        def finish(error):
+            """Runs on the UI thread when the download has ended."""
+            self.update_busy = False
+            win.destroy()
+            if error == "" and not self.closing:
+                return done(target)
+            shutil.rmtree(target.parent, ignore_errors=True)
+            if error is None:
+                self.say("The update was stopped")
+            elif error:
+                messagebox.showerror("Micro View update", error, parent=self.root)
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+        poll()
+
+    def update_git(self, rel):
+        """Update a Git clone: run "git pull --ff-only" on a thread of its own, then offer to start again."""
+        self.update_busy = True
+        self.say("Git gets the new files…", secs=180)
+
+        def work():
+            """Runs on its own thread, because Git uses the network."""
+            try:
+                res, error = update_module.git_update(), ""
+            except update_module.UpdateError as e:
+                res, error = None, str(e)
+            self.uiq.put(lambda: finish(res, error))
+
+        def finish(res, error):
+            """Runs on the UI thread when Git has ended."""
+            self.update_busy = False
+            if error:
+                self.say("The update failed", True)
+                messagebox.showerror("Micro View update", error, parent=self.root)
+            else:
+                self.msg_until = 0        # take "Git gets the new files" off the status line
+                self.update_restart(rel, res["requirements"])
+        threading.Thread(target=work, name="update-git", daemon=True).start()
+
+    def update_unpack(self, zip_path, rel):
+        """Replace the source files of the app with the files of the downloaded ZIP, then offer to start again."""
+        try:
+            res = update_module.apply_source(zip_path)
+        except update_module.UpdateError as e:
+            messagebox.showerror("Micro View update", str(e), parent=self.root)
+            return
+        finally:
+            shutil.rmtree(Path(zip_path).parent, ignore_errors=True)
+        self.update_restart(rel, res["requirements"])
+
+    def update_restart(self, rel, packages):
+        """The new files are in the folder of the app: offer to start the app again.
+
+        rel       the release that was installed.
+        packages  True when requirements.txt changed. The new version can then need a Python
+                  package that is not installed. The app does not start again by itself:
+                  it shows the command that installs the packages.
+        """
+        self.new_release = None
+        self.show_update()
+        log.info("updated the files to %s", rel.version)
+        done = f"The files of Micro View {rel.version} are in place. This window still runs version {__version__}."
+        if packages:
+            messagebox.showinfo("Micro View update", f"{done}\n\nThe list of needed Python packages changed. Close "
+                                "Micro View and run this in a terminal, in the folder of the app. Then start "
+                                "Micro View again.\n\npython -m pip install -r requirements.txt", parent=self.root)
+        elif messagebox.askyesno("Micro View update", f"{done}\n\nStart Micro View again now?", parent=self.root):
+            self.update_leave(*update_module.restart_command())
+
+    def update_leave(self, cmd, folder=None):
+        """Close the app, then start a program: the setup program, or the app again.
+
+        cmd     the program and its arguments, as a list.
+        folder  the folder to start it in, or None for the folder of this process.
+
+        The app closes first, so the setup program finds no file in use and a project is
+        saved before the new version opens it. close() asks about unsaved changes. When
+        the user cancels there, the app stays open and nothing starts.
+        """
+        self.close()
+        if not self.closing:
+            self.say("The update was stopped, because Micro View did not close", True, 8)
+            return
+        try:
+            subprocess.Popen(cmd, cwd=folder)
+        except OSError as e:
+            log.exception("start after update")
+            root = tk.Tk()                # the main window is gone, so the message needs a root of its own
+            root.withdraw()
+            messagebox.showerror("Micro View update", f"Could not start:\n\n{cmd[0]}\n\n{e}", parent=root)
+            root.destroy()
 
     def size(self):
         """Return (width, height) of the picture in view, or (0, 0) when there is none yet."""
@@ -4149,7 +4413,8 @@ def self_test(report=None):
 
     The installer build runs "MicroView.exe --self-test" to prove that the packed program
     has all its parts: the libraries load, the help guide and the calibration grids are
-    there, Tk can make a window, and the image functions work.
+    there, Tk can make a window, the image functions work, and the parts for a secure
+    connection to GitHub (the update check) are there. The test itself uses no network.
 
     report  a file to write the result to. A program without a console cannot print.
     Returns 0 when all is well, 1 when a part is missing.
@@ -4167,6 +4432,9 @@ def self_test(report=None):
             st.add(np.roll(frame, -x, axis=1))
         adjust(frame, dict(DEFAULT_ADJ))
         sqlite3.connect(":memory:").execute("select 1").fetchone()
+        import ssl                        # the update check needs it, and a packed program can lack it
+        ssl.create_default_context()
+        update_module.is_newer("0.0.1")
         root = tk.Tk()
         root.withdraw()
         ImageTk.PhotoImage(Image.fromarray(frame))

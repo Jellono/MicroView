@@ -58,3 +58,13 @@ Name: "{autodesktop}\Micro View"; Filename: "{app}\MicroView.exe"; Tasks: deskto
 
 [Run]
 Filename: "{app}\MicroView.exe"; Description: "Start Micro View"; Flags: nowait postinstall skipifsilent
+; An update from inside the app runs this setup program without the wizard pages, and
+; with /RELAUNCH=1 (see microview/update.py). The app is then started again at the end.
+Filename: "{app}\MicroView.exe"; Flags: nowait skipifnotsilent runasoriginaluser; Check: Relaunch
+
+[Code]
+{ True when the app started this setup program for an update, with /RELAUNCH=1. }
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;

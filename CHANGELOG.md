@@ -3,6 +3,23 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] - 2026-12-28
+
+### Added
+
+- **Check version** (toolbar): the app asks GitHub for a newer version at each start, and when you click the button. When GitHub has one, the button turns green and shows the number.
+- **Update in place**: a click on the green button updates the copy of the app that runs, in its own folder.
+  - The installed Windows program downloads the setup program and runs it for its folder. The app starts again at the end.
+  - A Git clone runs `git pull --ff-only`.
+  - A folder with the source files gets the files of the new release.
+  - Any other copy opens the download page.
+- **Help > Check at each start** turns the automatic check off and on. **Help** also shows the version of the app.
+- Each download is checked: the address must be in the Micro View repository, and the size and the SHA-256 sum must be right.
+
+### Changed
+
+- The macOS tests run one time each week and on demand, not at each change.
+
 ## [1.5.0] - 2026-12-23
 
 ### Added

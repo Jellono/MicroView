@@ -9,6 +9,7 @@ The package has four modules:
     analysis     edge snap, object count, lens correction, code reader, difference, PDF report
     stitch       live stitching: one large picture from a moving part
     paths        where the app keeps its files, and how it opens a file in another program
+    update       asks GitHub for a newer version, and updates this copy of the app
 
 Start the app with the file microview.pyw in the folder above this one, or with
 "python -m microview".
@@ -16,5 +17,5 @@ Start the app with the file microview.pyw in the folder above this one, or with
 Author: David Libby
 """
 
-__version__ = "1.5.0"
+__version__ = "1.6.0"
 __author__ = "David Libby"

@@ -77,6 +77,31 @@ A tour starts the first time. It shows each feature in turn. Click **Tour** on t
 
 ![A picture tip](../img/tip.png)
 
+### Update the app
+
+The app asks GitHub for the newest version at each start. It sends no data about you or your computer.
+
+1. Look at the button at the top right of the toolbar.
+   - **Check version**: the app knows of no newer version. Click the button to ask GitHub now.
+   - A green **New version** button with a number: GitHub has a newer version.
+2. Click the green **New version** button. The app tells you what it will do.
+3. Click **Yes**.
+
+The app updates the copy that runs, in the folder that it runs from.
+
+| Your copy | What the update does |
+|---|---|
+| The installed Windows program | Downloads the setup program, closes, updates the folder, and starts again |
+| A Git clone | Runs `git pull --ff-only`, then starts again |
+| The source files from a ZIP file | Replaces the files in the folder with the files of the new version, then starts again |
+| Any other copy | Opens the download page in your browser |
+
+Your settings, pictures and projects are not changed.
+
+The app asks you to save an open project before it closes. If you click **Cancel** there, the update stops.
+
+To stop the check at each start, click **Help**, then **Check at each start**.
+
 ---
 
 ## 2. The main window

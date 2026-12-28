@@ -15,6 +15,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - [Requirements](#requirements)
 - [Install](#install)
 - [Start the app](#start-the-app)
+- [Update the app](#update-the-app)
 - [Microscope](#microscope)
 - [Calibrate before you measure](#calibrate-before-you-measure)
 - [User manual](#user-manual)
@@ -40,6 +41,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - **Calibration grids**: print a page of 1 cm or 1 inch squares when you have no ruler
 - **Themes**: eight colour themes, light and dark, plus one that follows Windows
 - **Built-in help**: a guided tour, animated tips and F1 help for the control under the mouse
+- **Updates**: the app tells you when a newer version is on GitHub, and updates itself in its own folder
 
 ![Measuring a distance](docs/img/Distance.gif)
 
@@ -112,6 +114,30 @@ python -m microview
 
 A tour starts the first time you run the app. Press F1 at any time for help.
 
+## Update the app
+
+The app asks GitHub for the newest release at each start. It sends no data about you or your computer. Without an internet connection, nothing happens.
+
+1. Look at the button at the top right of the toolbar. **Check version** means that the app knows of no newer version. A green **New version** button with a number means that GitHub has one.
+2. Click **Check version** to ask GitHub now.
+3. Click the green **New version** button. The app tells you what it will do.
+4. Click **Yes**.
+
+The app updates the copy that runs, in the folder that it runs from:
+
+| Your copy | What the update does |
+|---|---|
+| The installed Windows program, in any folder | Downloads the setup program, closes, updates the folder, and starts again |
+| A Git clone | Runs `git pull --ff-only` in the folder, then starts again |
+| The source files without Git (from a ZIP file) | Downloads the source files of the release and replaces the files in the folder, then starts again |
+| Any other copy | Opens the download page in your browser |
+
+Your settings, pictures and projects are in other folders. An update does not change them.
+
+To stop the check at each start, click **Help**, then **Check at each start**. The button **Check version** still works.
+
+If the list of Python packages changed, the app shows the command to install them. Run it before the next start.
+
 ## Microscope
 
 <img src="docs/img/my_microscope.jpg" alt="The round digital microscope on a printed calibration grid" width="420">
@@ -181,7 +207,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |

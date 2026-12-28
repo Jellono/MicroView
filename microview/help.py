@@ -42,7 +42,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
-from . import paths
+from . import __version__, paths
 
 def anchor(key):
     """Id of a control's entry in the guide.
@@ -626,6 +626,9 @@ TIPS = {
              "mouse is over.", None),
     "Tour": ("Tour", "Shows every feature step by step. Run it again whenever you like.", "Distance"),
     "Picture tips": ("Picture tips", "Turns these pop-up tips on or off.", None),
+    "update": ("Check version", "Asks GitHub if a newer Micro View is there. When one is, the button turns green and "
+               "shows its number. Click it to update this copy of the app in its own folder. Your settings, "
+               "pictures and projects stay as they are.", None),
     "focus_meter": ("Focus meter", "Turn the focus wheel until the bar is as long as it gets. Click the bar to start "
                     "over with a new part.", "focus"),
     "gallery": ("Recent pictures", "Click a picture to open it and measure on it. Right-click to find the file in its "
@@ -1190,13 +1193,25 @@ class Help:
 
     # ---- menu
     def menu(self):
-        """Show the Help menu under the Help button: the guide, the full tour, the tour of the open tab, shortcuts."""
+        """Show the Help menu under the Help button.
+
+        The entries: the guide, the full tour, the tour of the open tab and the shortcuts.
+        Below a line: the version of the app, the check for a newer version, and the
+        switch for the check at each start.
+        """
         m = tk.Menu(self.root, tearoff=0, bg=CARD, fg=FG, activebackground=GO, activeforeground=GO_TEXT, bd=0)
         tab = self.app.side.index("current")
         m.add_command(label="Guide with pictures", command=self.open_guide)
         m.add_command(label="Take the full tour", command=self.start)
         m.add_command(label=f"Tour of the {self.app.side.tab(tab, 'text')} tab", command=lambda: self.start(tab))
         m.add_command(label="Keyboard shortcuts", command=self.app.shortcuts)
+        m.add_separator()
+        m.add_command(label=f"Micro View {__version__}", state="disabled")
+        m.add_command(label="Check for a new version", command=lambda: self.app.check_update(manual=True))
+        auto = tk.BooleanVar(value=self.app.cfg["update_check"])
+        m.add_checkbutton(label="Check at each start", variable=auto, selectcolor=FG,
+                          command=lambda: self.app.cfg.update(update_check=auto.get()))
+        m.auto_var = auto                 # keep the variable alive as long as the menu
         b = self.targets["Help"]
         m.tk_popup(b.winfo_rootx(), b.winfo_rooty() + b.winfo_height())
 
