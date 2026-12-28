@@ -49,6 +49,7 @@ python -m microview
 
 | Path | Contents |
 |---|---|
+| `microview.pyw` | Launcher. Double-click it to start the app |
 | `microview/app.py` | The main window, the camera and engine threads, and all tools |
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
@@ -58,7 +59,7 @@ python -m microview
 | `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
-| `docs/guide.html` | The guide that F1 opens |
+| `docs/` | The user manual, the guide that F1 opens, and their pictures |
 | `tools/make_wiki.py` | Builds the wiki pages |
 | `tests/` | Automated tests |
 
@@ -92,6 +93,22 @@ The script stops with a message when a link or a picture does not work. If you a
 3. Create and push a tag with the same version, for example `v1.4.0`.
 
 GitHub then builds `MicroView-Setup-<version>.exe`, tests it and publishes it on the releases page. The workflow is `.github/workflows/installer.yml`. Only the maintainer makes releases.
+
+## The Windows installer
+
+GitHub builds `MicroView-Setup-<version>.exe` when the maintainer pushes a version tag, for example `v1.4.0`. The workflow packs the app with PyInstaller, makes the setup program with Inno Setup, installs it, runs `MicroView.exe --self-test`, and publishes it on the [releases page](https://github.com/Jellono/MicroView/releases).
+
+## The project file format
+
+A project (`.mvproj`) is one SQLite database with three tables:
+
+| Table | Contents |
+|---|---|
+| `meta` | Name, notes, creation date and the settings (as JSON) |
+| `files` | One row for each file: name, kind, size, date, note and a small preview |
+| `chunks` | The bytes of each file, in pieces of 4 MB |
+
+While a project is open, its files are also unpacked in a temporary work folder, so other programs can open them. The project file is always the master copy.
 
 ## Report a problem
 
