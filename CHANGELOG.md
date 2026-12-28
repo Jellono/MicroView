@@ -9,6 +9,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Resolution** (Capture tab): the list shows all the picture sizes that the connected camera has, for example 3840x2160. Before, the list always had the same three sizes. If a camera does not have the saved size, the app uses the nearest smaller one.
 
+### Fixed
+
+- **Live stitching** lost its position on some computers, mostly at 1920x1080 and other 16:9 sizes. The large picture then stayed at one piece.
+
 ## [1.6.0] - 2026-12-28
 
 ### Added

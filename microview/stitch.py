@@ -95,7 +95,9 @@ class Stitcher:
 
         Returns (dx, dy) in full frame pixels, or None when no position passes the check.
         """
-        (sx, sy), _ = cv2.phaseCorrelate(self.key_small, small, self.window)
+        # Give copies. Some builds of OpenCV multiply the pictures by the window in place, when
+        # their size needs no padding (320x180 for example). That would damage the key frame.
+        (sx, sy), _ = cv2.phaseCorrelate(self.key_small.copy(), small.copy(), self.window)
         # phaseCorrelate gives the movement of the picture content. The view moved the
         # opposite way: content that went left means the view went right on the part.
         dx, dy = -sx, -sy
