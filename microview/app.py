@@ -102,6 +102,7 @@ LOG_FILE = paths.log_file()
 # them in the device path of the camera. All other models: see auto_camera().
 MICROSCOPE_ID = "vid_349c&pid_3601"
 AUTO = "Auto (microscope)"
+CAMERA_NAME_MAX = 40                      # longer names do not fit in the camera list
 # The sizes to offer when the camera does not tell which sizes it has. See camera_sizes().
 RESOLUTIONS = ["1920x1080", "1280x720", "640x480"]
 # Millimetres in one of each unit. A calibration is always stored as millimetres per pixel.
@@ -109,7 +110,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope", "controls")
+              "microscope", "controls", "camera_names")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -283,6 +284,40 @@ def camera_id(name, path):
     """
     m = re.search(r"vid_[0-9a-f]{4}&pid_[0-9a-f]{4}", path.lower())
     return m.group() if m else name
+
+
+def camera_label(names, ident, usb):
+    """Return the name to show for a camera: the one that the user gave it, or else its USB name.
+
+    names  the setting "camera_names": camera_id() -> {"name": ..., "usb": ...}. It comes from
+           a file that can be edited by hand, so nothing in it is trusted.
+    ident  the camera_id().
+    usb    the USB name, as list_cameras() gives it.
+    """
+    entry = names.get(ident)
+    name = entry.get("name") if isinstance(entry, dict) else None
+    return name if isinstance(name, str) and name else usb
+
+
+def camera_name_problem(text, ident, usb, names, idents):
+    """Return why the user cannot give this name to a camera, in words for the user, or "".
+
+    text, ident, usb  the new name, and the camera that gets it.
+    names             the setting "camera_names", see camera_label().
+    idents            the cameras that are connected: USB name -> camera_id().
+
+    Two cameras with one name look the same in the camera list, so the function refuses that.
+    """
+    if len(text) > CAMERA_NAME_MAX:
+        return f"The name is too long. Use {CAMERA_NAME_MAX} characters or fewer."
+    taken = {AUTO}
+    for other, entry in names.items():
+        if other != ident and isinstance(entry, dict):
+            taken |= {v for v in (entry.get("name"), entry.get("usb")) if isinstance(v, str)}
+    taken |= {n for n, i in idents.items() if i != ident and n != usb}
+    if text.casefold() in {n.strip().casefold() for n in taken}:
+        return f"A different camera has the name '{text}'."
+    return ""
 
 
 def auto_camera(cams, remembered):
@@ -1065,6 +1100,8 @@ class Camera(threading.Thread):
         connected  True while frames arrive.
         status     a sentence for the status line of the window.
         names      the names of all cameras found at the last connection, for the camera list.
+        idents     the camera_id() of each camera in names: USB name -> camera_id(). Of two
+                   cameras with one USB name, it holds the first one, as _find() does.
         sizes      all picture sizes of the connected camera, for the resolution list. Empty
                    when they are not known.
         using      the size that this connection asked for, or None before the connection. It
@@ -1094,7 +1131,7 @@ class Camera(threading.Thread):
         self.device, self.res, self.gen = device, res, 0
         self.frame, self.seq, self.fps, self.seen = None, 0, 0.0, 0.0
         self.connected, self.status, self.names = False, "Starting…", []
-        self.sizes, self.using = [], None
+        self.sizes, self.using, self.idents = [], None, {}
         self.microscope, self.choices = microscope, []
         self.controls, self.refused, self.saved_controls = {}, [], {}
         self.ignored = set()              # controls that the camera has, but that it does not change
@@ -1146,6 +1183,7 @@ class Camera(threading.Thread):
         """
         cams = list_cameras()
         self.names = [n for n, _ in cams]
+        self.idents = {n: camera_id(n, path) for n, path in reversed(cams)}
         auto = self.device == AUTO
         if auto:
             i = auto_camera(cams, self.microscope)
@@ -1694,6 +1732,8 @@ class App:
             update_check  ask GitHub for a newer version at each start
             microscope    the camera_id() that "Auto" looks for first, or "", see remember_camera()
             controls      the camera controls that the user set: camera_id() -> {name: [value, automatic]}
+            camera_names  the names that the user gave to cameras: camera_id() -> {"name": ..., "usb": the USB name}.
+                          "device" always holds the USB name, so a new name does not change the camera in use.
             line_up       move and turn the picture to fit the reference (Compare tab)
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
@@ -1702,7 +1742,7 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={})
+                   controls={}, camera_names={})
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -2082,12 +2122,16 @@ class App:
         """Fill the Capture tab in the frame f: camera, snapshot options, time-lapse, focus stacking and stitching."""
         self.head(f, "Camera")
         self.dev = tk.StringVar(value=self.cfg["device"])
-        self.dev_box = self.combo(f, self.dev, [AUTO], self.reconfigure, "device")
-        # Fill the camera list each time the user opens it, from the names the camera thread
-        # found last. dict.fromkeys removes double names and keeps the order.
-        self.dev_box.configure(postcommand=lambda: self.dev_box.configure(
-            values=[AUTO, *dict.fromkeys(self.cam.names)]))
-        self.dev_box.pack(fill="x", pady=2)
+        # dev holds the USB name of the camera. The list shows the names that the user gave.
+        self.dev_shown, self.dev_list = tk.StringVar(), [AUTO]
+        self.dev.trace_add("write", lambda *_: self.show_dev())
+        df = ttk.Frame(f)
+        df.pack(fill="x", pady=2)
+        self.button(df, "Name camera…", self.name_camera).pack(side="right", padx=(4, 0))
+        self.dev_box = self.combo(df, self.dev_shown, [AUTO], self.pick_dev, "device", width=12)
+        self.dev_box.configure(postcommand=self.fill_dev)
+        self.dev_box.pack(side="left", fill="x", expand=True)
+        self.show_dev()
         self.res = tk.StringVar(value=self.cfg["res"])
         rf = ttk.Frame(f)
         rf.pack(fill="x", pady=2)
@@ -2558,13 +2602,14 @@ class App:
     def cal_problem(self):
         """Return why the chosen calibration is not in use, in words for the user, or ""."""
         n, state = self.cal.get(), self.cal_state()
-        c = self.cfg["cals"].get(n)
+        c, names = self.cfg["cals"].get(n), self.cfg.get("camera_names", {})
         if state == "unknown":
             return (f"'{n}' does not say which microscope made it, so sizes show in pixels. If you made it with "
                     "this microscope, click Use with this microscope. If not, calibrate again.")
         if state == "camera":
-            return (f"'{n}' was made with a different microscope ({c.get('camera_name') or c['camera']}), so sizes "
-                    f"show in pixels. Calibrate this microscope ({self.cam_ident()[1]}).")
+            return (f"'{n}' was made with a different microscope ("
+                    f"{camera_label(names, c['camera'], c.get('camera_name') or c['camera'])}), so sizes "
+                    f"show in pixels. Calibrate this microscope ({camera_label(names, *self.cam_ident())}).")
         return f"'{n}' is for {c['res']}, so sizes show in pixels." if state == "size" else ""
 
     def live_res(self):
@@ -2759,6 +2804,60 @@ class App:
         self.cam.configure(self.dev.get(), self.res.get())
         self.fit = True
 
+    def camera_text(self, usb):
+        """Return the name to show for the camera with this USB name. AUTO stays as it is.
+
+        The camera can be disconnected now. Its camera_id() then comes from the saved names.
+        """
+        names, ident = self.cfg["camera_names"], self.cam.idents.get(usb)
+        if ident is None:
+            ident = next((i for i, e in names.items() if isinstance(e, dict) and e.get("usb") == usb), "")
+        return camera_label(names, ident, usb)
+
+    def show_dev(self):
+        """Show the chosen camera in the camera list, with the name that the user gave it."""
+        self.dev_shown.set(self.camera_text(self.dev.get()))
+
+    def fill_dev(self):
+        """Fill the camera list, each time the user opens it, from what the camera thread found last."""
+        self.dev_list = [AUTO, *dict.fromkeys(self.cam.names)]      # no double names, in the same order
+        self.dev_box.configure(values=[self.camera_text(n) for n in self.dev_list])
+
+    def pick_dev(self):
+        """Use the camera that the user picked in the camera list."""
+        i = self.dev_box.current()
+        if 0 <= i < len(self.dev_list):
+            self.dev.set(self.dev_list[i])
+            self.reconfigure()
+
+    def name_camera(self):
+        """Ask for a name for the connected camera, and use it wherever the app shows the camera.
+
+        The name belongs to the camera model (its USB id), so it is the same at another USB port.
+        An empty name brings back the USB name.
+        """
+        ident, usb = self.cam.source
+        if not self.cam.connected or not ident:
+            return self.say("Connect the camera first. Then you can give it a name.", True)
+        names, now = self.cfg["camera_names"], camera_label(self.cfg["camera_names"], ident, usb)
+        while True:
+            text = simpledialog.askstring("Name camera", f"Name for the camera '{usb.strip()}', which gives the picture now.\n"
+                                                         "Leave it empty to use the USB name again:",
+                                          initialvalue=now.strip(), parent=self.root)
+            if text is None:
+                return
+            now = " ".join(text.split())
+            problem = camera_name_problem(now, ident, usb, names, self.cam.idents)
+            if not problem:
+                break
+            messagebox.showerror("Name camera", problem, parent=self.root)
+        names.pop(ident, None)
+        if now and now != usb.strip():
+            names[ident] = {"name": now, "usb": usb}
+        self.save_settings()
+        self.show_dev()
+        self.say(f"This camera is now called '{now or usb.strip()}'")
+
     def remember_camera(self):
         """Note the camera in use as the microscope for "Auto". slow_update() calls this.
 
@@ -2802,7 +2901,7 @@ class App:
             tk.Label(self.ask_box, text=text, font=font, bg=PANEL, fg=FG, justify="left").pack(anchor="w", pady=(0, 6))
         for n in names:
             # after(): the click removes this button, and that must not happen in its own command
-            b = ttk.Button(self.ask_box, text=n, takefocus=0, command=lambda n=n: self.root.after(1, pick, n))
+            b = ttk.Button(self.ask_box, text=self.camera_text(n), takefocus=0, command=lambda n=n: self.root.after(1, pick, n))
             self.helper.tip(b, "device", register=False)
             b.pack(fill="x", pady=2)
         self.ask_box.place(in_=self.cv, relx=0.5, rely=0.5, anchor="center")
@@ -3374,7 +3473,8 @@ class App:
             self.review_mmpp = mmpp
             self.mark_dirty()
             return self.say("Calibrated this picture")
-        cals, (cam, cam_name) = self.cfg["cals"], self.cam_ident()
+        cals, (cam, cam_name), names = self.cfg["cals"], self.cam_ident(), self.cfg.get("camera_names", {})
+        cam_name = camera_label(names, cam, cam_name)
         # Offer the name in use only when that calibration belongs to this microscope.
         name = self.cal.get() if self.cal_state() in ("ok", "size") else "Default" if "Default" not in cals else cam_name
         name = simpledialog.askstring("Calibrate", "Name for this setup:", initialvalue=name, parent=self.root)
@@ -3383,7 +3483,8 @@ class App:
             return
         old = cals.get(name, {})
         if old and old.get("camera") != cam and not messagebox.askyesno(
-                "Calibrate", f"'{name}' belongs to {old.get('camera_name') or 'an unknown microscope'}.\n\n"
+                "Calibrate", f"'{name}' belongs to "
+                             f"{camera_label(names, old.get('camera'), old.get('camera_name') or 'an unknown microscope')}.\n\n"
                              f"Replace it with the calibration of {cam_name}?"):
             return self.say("Calibration not saved", True)
         note = simpledialog.askstring("Calibrate", "Zoom position and focus height of this setup\n"
@@ -3422,14 +3523,15 @@ class App:
             return self.say(f"'{n}' already belongs to a microscope")
         if self.review is not None or not cam:
             return self.say("This needs the live picture of the microscope", True)
-        if messagebox.askyesno("Use with this microscope", f"Did you make '{n}' with this microscope ({cam_name})?\n\n"
+        shown = camera_label(self.cfg.get("camera_names", {}), cam, cam_name)
+        if messagebox.askyesno("Use with this microscope", f"Did you make '{n}' with this microscope ({shown})?\n\n"
                                                            "If you are not sure, click No and calibrate again."):
             old = self.cfg["cals"][n]
             self.cfg["cals"] = {**self.cfg["cals"], n: {**old, "camera": cam, "camera_name": cam_name}}
             self.sync_cfg()
             self.save_settings()
             self.mark_dirty()
-            self.say(self.cal_problem() or f"'{n}' now belongs to {cam_name}")
+            self.say(self.cal_problem() or f"'{n}' now belongs to {shown}")
 
     def remove_cal(self):
         """Remove the chosen calibration, after the user confirms."""
@@ -4388,7 +4490,7 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()

@@ -695,6 +695,8 @@ TIPS = {
     "device": ("Camera", "Auto finds the microscope that you used last, and the model that Micro View knows (USB ID "
                "349C:3601). If it finds neither, it asks you to choose a camera. It never opens a webcam "
                "that you did not choose.", None),
+    "Name camera…": ("Name camera", "Gives the connected camera a name that you know, for example Round microscope. The "
+                    "camera list and the messages then show this name. An empty name brings back the USB name.", None),
     "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A larger "
                    "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
                    "was made in.", None),
