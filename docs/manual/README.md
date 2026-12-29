@@ -368,6 +368,18 @@ If **Auto** finds neither, the app asks "Which camera is your microscope?" Click
 
 **Auto** does not open a webcam that you did not select. If you select a webcam by name, **Auto** remembers the webcam. Select your microscope again to correct this.
 
+#### Give a camera your own name
+
+The USB names of cameras, for example `HD video`, can be hard to tell apart. You can give each camera a name that you know.
+
+1. Select the camera in the list, and wait for its picture.
+2. Click **Name camera…**
+3. Type a name, for example "Round microscope".
+
+The camera list, the question "Which camera is your microscope?" and the messages about calibrations then show this name. The app keeps the name on this computer, also when you use a different USB port. Leave the name empty to use the USB name again.
+
+Two microscopes of the same model have the same USB ID, so they get the same name.
+
 The second list shows all the picture sizes that the connected camera has, the largest first. A larger size shows more detail, but it can be slower. If the camera does not have the size that you used before, the app uses the nearest smaller one.
 
 A calibration is correct only for one resolution. Calibrate again when you change it.
