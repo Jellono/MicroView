@@ -3,6 +3,12 @@
 All notable changes to Micro View are listed in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- **Camera controls**: some cameras list the gain or the white balance and take each value, but their picture does not change. The window showed sliders that did nothing. The app now tests each control with the picture, one time for each camera model, and does not show a control without effect. A note names these controls, and **Test again** repeats the test. The microscope `349C:3601` is such a camera.
+
 ## [1.8.0] - 2026-12-29
 
 ### Added

@@ -101,6 +101,8 @@ LOG_FILE = paths.log_file()
 # The USB vendor and product id of the microscope that "Auto" knows without help. Windows puts
 # them in the device path of the camera. All other models: see auto_camera().
 MICROSCOPE_ID = "vid_349c&pid_3601"
+# The number of frames that a camera gets to use a new value of a control, see Camera._usable().
+CONTROL_SETTLE = 8
 AUTO = "Auto (microscope)"
 CAMERA_NAME_MAX = 40                      # longer names do not fit in the camera list
 # The sizes to offer when the camera does not tell which sizes it has. See camera_sizes().
@@ -110,7 +112,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope", "controls", "camera_names")
+              "microscope", "controls", "camera_names", "control_test")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1112,10 +1114,15 @@ class Camera(threading.Thread):
                    know which one is the microscope. Empty in all other cases.
         controls   the controls of the connected camera, see microview/controls.py. A new dict
                    after each change. Empty when there are none or no camera is connected.
+                   Without the controls in "dead".
+        dead       the names of the controls that the camera lists, but that do not change its
+                   picture, see _usable().
         refused    the names of the controls that the camera did not accept at the last change.
     The UI thread also sets microscope, the camera_id() that "Auto" looks for first, and
     saved_controls, the control values to set at each connection: camera_id() -> {name: [value,
-    automatic]}. It changes a control with set_controls().
+    automatic]}. It changes a control with set_controls(). The UI thread also sets tested,
+    the results of the picture test: camera_id() -> [names without effect]. The camera thread
+    adds to it, and test_again() asks for a new test.
     The UI thread changes the device or resolution with configure(), and stops the thread with
     quit.set(). The thread is a daemon, so a blocked camera driver cannot keep the app alive.
     """
@@ -1135,6 +1142,7 @@ class Camera(threading.Thread):
         self.microscope, self.choices = microscope, []
         self.controls, self.refused, self.saved_controls = {}, [], {}
         self.ignored = set()              # controls that the camera has, but that it does not change
+        self.dead, self.tested, self.again = [], {}, False
         self.wanted, self.wanted_lock = {}, threading.Lock()      # control changes that wait for this thread
         self.found = self.source = ("", "")        # found: the camera of the present connection
         self.quit = threading.Event()
@@ -1169,10 +1177,50 @@ class Camera(threading.Thread):
             was, new = (c.get("exposure", {}).get("auto") for c in (self.controls, now))
             self.ignored = (self.ignored if was == new else set()) | set(ignored)
             if now:
-                self.controls = now
+                self.controls = {k: v for k, v in now.items() if k not in self.dead}
         except Exception:
             log.exception("camera controls")
             self.refused = list(wanted)
+
+    def test_again(self):
+        """Test at the next frame again which controls change the picture. Called on the UI thread."""
+        self.again = True
+
+    def _usable(self, cap, gen, idx, has):
+        """Return (the controls in "has" that change the picture, True when the test read frames). Sets self.dead.
+
+        cap  the open camera. The test of controls.without_effect() needs its pictures.
+        gen  the value of self.gen at the start of the connection: the test stops at a change.
+        has  the controls of camera number idx, from controls.read().
+        The test runs one time for each camera_id() and takes about one second. In that time
+        the window keeps the last picture. A test that was not possible, or an error, keeps
+        all controls: it is better to show a slider without effect than to hide a good one.
+        """
+        ident, used = self.found[0], []
+        dead = self.tested.get(ident)
+        if not isinstance(dead, list):
+            def look():
+                used.append(1)
+                # The camera needs some frames for a change. Then take the mean of 3 frames,
+                # of every 8th pixel of every 8th row.
+                got = []
+                for i in range(CONTROL_SETTLE + 3):
+                    ok, f = cap.read()
+                    if not ok or f is None or self.quit.is_set() or gen != self.gen:
+                        return None
+                    if i >= CONTROL_SETTLE:
+                        got.append(f[::8, ::8].reshape(-1, 3).mean(0))
+                return [float(v) for v in np.mean(got, 0)]
+            try:
+                dead = controls.without_effect(has, lambda wanted: controls.write(walk_cameras, idx, wanted), look)
+            except Exception:
+                log.exception("camera controls test")
+                dead = None
+            if dead is not None:
+                self.tested[ident] = dead
+                log.info("camera controls of %s without effect on the picture: %s", ident, dead or "none")
+        self.dead = [n for n in dead or () if n in has]
+        return {k: v for k, v in has.items() if k not in self.dead}, bool(used)
 
     def _find(self):
         """Return the OpenCV number of the wanted camera, or None when it is not connected.
@@ -1221,7 +1269,7 @@ class Camera(threading.Thread):
         resolution, the signal is lost for 3 s, or the picture is stuck for 8 s. It always
         releases the device. run() then starts the next connection.
         """
-        self.controls, self.refused, self.ignored = {}, [], set()
+        self.controls, self.refused, self.ignored, self.dead = {}, [], set(), []
         gen, idx = self.gen, self._find()
         if idx is None:
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
@@ -1265,7 +1313,7 @@ class Camera(threading.Thread):
             # t0, n: start time and frame count of the current frame-rate measurement.
             # prev: the sample of the last frame, to detect a stuck picture.
             good = changed = time.time()
-            t0, n, prev, set_at = good, 0, None, 0.0
+            t0, n, prev, set_at, checked = good, 0, None, 0.0, False
             while not self.quit.is_set() and gen == self.gen:
                 ok, f = cap.read()
                 now = time.time()
@@ -1289,6 +1337,24 @@ class Camera(threading.Thread):
                 if not self.connected and probe.mean() < 3 and now - t0 < 6:
                     self.status = "Warming up…"
                     continue
+                # Before the first frame is shown, and when the user asks: find the controls
+                # that change the picture. This reads frames, so start the clocks again.
+                if not checked or self.again:
+                    if self.again:        # the user asked: the values can be different now
+                        try:
+                            has = controls.read(walk_cameras, idx)
+                        except Exception:
+                            log.exception("camera controls")
+                    first, checked, self.again = not checked, True, False
+                    has, used = self._usable(cap, gen, idx, has)
+                    with self.wanted_lock:
+                        self.wanted = {k: v for k, v in self.wanted.items() if k in has}
+                    if not first:
+                        self.controls = has
+                    if used:              # this frame is old now
+                        good = changed = t0 = time.time()
+                        n = 0
+                        continue
                 if not self.connected:
                     self.controls = has   # together with the first frame, so they belong to this source
                 # Set the controls after the first frame: some cameras forget them when the
@@ -1654,6 +1720,8 @@ class App:
         self.cam = camera or Camera(self.cfg["device"], self.cfg["res"], self.cfg["microscope"])
         self.cfg["controls"] = {k: v for k, v in self.cfg["controls"].items() if isinstance(v, dict)}
         self.cam.saved_controls = self.cfg["controls"]
+        self.cfg["control_test"] = {k: v for k, v in self.cfg["control_test"].items() if isinstance(v, list)}
+        self.cam.tested = self.cfg["control_test"]
         self.controls_win = None          # the open window for the camera controls, see CameraControls
         self.chosen = self.cfg["device"]  # the camera that the user of this computer selected, see remember_camera()
         self.eng = Engine(self.cam, lambda m: self.uiq.put(lambda: self.say(m, True)))
@@ -1742,7 +1810,7 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={}, camera_names={})
+                   controls={}, camera_names={}, control_test={})
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -4490,7 +4558,7 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names", "control_test")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()
@@ -5170,8 +5238,8 @@ class App:
 class CameraControls:
     """The window with the controls of the connected camera. App.controls_win points to the open window.
 
-    It shows only the controls that the camera has. It stays open next to the live picture, so
-    the user sees each change. follow() keeps it right: it runs five times a second. All
+    It shows only the controls that the camera has and that change its picture. It names the
+    other ones in a note. It stays open next to the live picture, so the user sees each change. follow() keeps it right: it runs five times a second. All
     methods run on the UI thread, and Camera.set_controls() passes the changes on.
     """
 
@@ -5197,7 +5265,7 @@ class CameraControls:
     def follow(self):
         """Build the window again for a different camera, and show the values that the camera has now."""
         c = self.cam.controls if self.cam.connected else {}
-        key = (self.cam.connected, self.cam.source[0], tuple(c))
+        key = (self.cam.connected, self.cam.source[0], tuple(c), tuple(self.cam.dead))
         if key != self.shown:
             self.shown, self.seen = key, None
             self.build(c)
@@ -5216,7 +5284,7 @@ class CameraControls:
                              else controls.text(name, now, now["value"]))
         kept = self.app.cfg["controls"].get(self.cam.source[0], {})
         for name in list(kept):           # what the camera really took, for the next connection
-            if name in self.cam.ignored:
+            if name in self.cam.ignored or name in self.cam.dead:
                 del kept[name]
             elif name in c:
                 kept[name] = [c[name]["value"], c[name]["auto"]]
@@ -5225,14 +5293,23 @@ class CameraControls:
             self.app.say(f"The camera did not accept the change: {names}", True, 8)
 
     def build(self, c):
-        """Make one row for each control in c, or a text when there are none."""
+        """Make one row for each control in c, or a text when there are none. Then the note for the controls without effect."""
         self.rows = {}
         for w in self.box.winfo_children():
             w.destroy()
-        if not c:
+        dead = [controls.LABELS[n] for n in self.cam.dead] if self.cam.connected else []
+        if not c and not dead:
             ttk.Label(self.box, justify="left", wraplength=320, text=(
                 "This camera has no controls that Micro View can set. Use the sliders in the Image tab."
                 if self.cam.connected else "No camera is connected.")).pack(anchor="w")
+            return
+        if dead:
+            # The note is last in the window. pack(side="bottom") puts it there before the rows exist.
+            self.app.row(self.box, ("Test again", self.test_again)).pack_configure(side="bottom")
+            ttk.Label(self.box, justify="left", wraplength=320, style="Dim.TLabel" if c else "TLabel", text=(
+                f"This camera lists {' and '.join(dead)}, but a change does not change its picture. "
+                "Micro View tested this. Use the sliders in the Image tab.")).pack(side="bottom", anchor="w", pady=(6, 0))
+        if not c:
             return
         for name, one in c.items():
             top = ttk.Frame(self.box)
@@ -5275,6 +5352,12 @@ class CameraControls:
         """The user clicked the Automatic box of a control. None keeps the value that the camera uses now."""
         if name in self.cam.controls:
             self.send({name: (None, self.rows[name][1].get())})
+
+    def test_again(self):
+        """Test again which controls change the picture, for example with a brighter part under the microscope."""
+        self.app.cfg["control_test"].pop(self.cam.source[0], None)
+        self.cam.test_again()
+        self.app.say("Testing the controls of the camera…", False, 4)
 
     def defaults(self):
         """Set the values that the driver gives as the default, and forget the saved ones."""

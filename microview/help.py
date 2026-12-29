@@ -701,8 +701,9 @@ TIPS = {
                    "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
                    "was made in.", None),
     "Camera controls…": ("Camera controls", "Opens the controls inside the camera: exposure, gain, white balance and "
-                        "focus. You see only the ones that your camera has. They change the picture before it is "
-                        "captured, so they can bring back detail in areas that are too bright or too dark.", None),
+                        "focus. You see only the ones that your camera has and that change its picture. They "
+                        "change the picture before it is captured, so they can bring back detail in areas that are "
+                        "too bright or too dark.", None),
     "control_exposure": ("Exposure", "How long the camera collects light for each picture. Lower brings back "
                          "detail in bright areas. Higher shows more in dark areas, but the frame rate can drop.", None),
     "control_gain": ("Gain", "Makes a dark picture brighter inside the camera. It also adds noise, so first try more "

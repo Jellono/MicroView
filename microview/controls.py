@@ -16,6 +16,10 @@ walk_cameras() in app.py explains how the app calls COM.
 
 A control is a dict with the keys lo, hi, step, default, can_auto, value and auto.
 
+Some cameras list a control, take each value and give it back, but do not change the picture.
+The driver cannot tell. So without_effect() sets each control to its two ends and looks at the
+picture.
+
 Author: David Libby
 """
 import ctypes
@@ -28,6 +32,12 @@ PICTURE = "C6E13360-30AC-11D0-A18C-00A0C9118956"       # IAMVideoProcAmp
 # of the property in it.
 PROPERTIES = {"exposure": (CAMERA, 4), "gain": (PICTURE, 9), "white": (PICTURE, 7), "focus": (CAMERA, 6)}
 LABELS = {"exposure": "Exposure", "gain": "Gain", "white": "White balance", "focus": "Focus"}
+# The controls that without_effect() tests. The focus is not in it: on a flat part a change of
+# the focus does not change the brightness or the colour.
+TESTED = ("exposure", "gain", "white")
+EFFECT_MIN = 2.0      # a control has an effect when a colour of the picture changes by this many grey levels
+STEADY_MAX = 1.0      # the picture is steady when two looks differ by less than this
+DARK, BRIGHT = 20.0, 235.0    # outside these limits the picture cannot show an effect
 
 
 def with_camera(walk, index, work):
@@ -130,6 +140,48 @@ def write(walk, index, wanted):
                    and now[n]["value"] == before[n]["value"] != fit(before[n], value)]
         return now, refused, ignored
     return with_camera(walk, index, work) or ({}, [], [])
+
+
+def without_effect(has, change, look):
+    """Return the names of the controls in "has" that do not change the picture, or None when the test was not possible.
+
+    has           the controls of the camera, as read() gives them.
+    change(dict)  sets controls, as "wanted" of write_all().
+    look()        returns the mean blue, green and red of the picture after the camera had time
+                  for the last change, or None when there is no picture.
+
+    The test sets each control to its lowest and to its highest value and compares the two
+    pictures. It is not possible when the picture is almost black or white, or when it moves:
+    then the caller tries again at the next connection. At the end each control has the value
+    and the automatic setting that it had at the start.
+    """
+    names = [n for n in TESTED if n in has]
+    if not names:
+        return []
+    start = {n: (has[n]["value"], has[n]["auto"]) for n in names}
+    dead = []
+    try:
+        # An automatic exposure makes the picture darker when the gain makes it brighter. So
+        # hold each control at its value during the test.
+        change({n: (v, False) for n, (v, _) in start.items()})
+        first, second = look(), look()
+        if first is None or second is None or not DARK < sum(first) / 3 < BRIGHT:
+            return None
+        if max(abs(a - b) for a, b in zip(first, second)) > STEADY_MAX:
+            return None
+        for n in names:
+            change({n: (has[n]["lo"], False)})
+            low = look()
+            change({n: (has[n]["hi"], False)})
+            high = look()
+            change({n: (start[n][0], False)})
+            if low is None or high is None:
+                return None
+            if max(abs(a - b) for a, b in zip(low, high)) < EFFECT_MIN:
+                dead.append(n)
+        return dead
+    finally:
+        change(start)
 
 
 def fit(c, value):

@@ -124,10 +124,16 @@ def test_bad_values_in_the_settings_are_ignored():
 
 
 # ------------------------------------------------------------ the camera thread
-def session(monkeypatch, driver, saved, frames=3, during=None):
-    """Run one connection of the camera thread with a pretend camera and driver. Returns the Camera."""
+def session(monkeypatch, driver, saved, frames=3, during=None, tested=None, picture=None):
+    """Run one connection of the camera thread with a pretend camera and driver. Returns the Camera.
+
+    tested   the results of the picture test that the app has already. The default says that
+             each control of the pretend camera changes the picture, so there is no new test.
+    picture  picture(driver) returns the grey level of the next frame. The default is 90.
+    """
     cam = app.Camera("Test", "640x480")
     cam.saved_controls = saved
+    cam.tested = {ID: []} if tested is None else tested
     monkeypatch.setattr(app, "list_cameras", lambda: [("Test", ID)])
     monkeypatch.setattr(app, "camera_sizes", lambda i: [])
     monkeypatch.setattr(controls, "with_camera", lambda walk, i, work: work(driver.ask, driver.call))
@@ -146,11 +152,11 @@ def session(monkeypatch, driver, saved, frames=3, during=None):
             Capture.n += 1
             if Capture.n == 2 and during:
                 during(cam)
-            if Capture.n > 2:
+            if Capture.n > 2 and not picture:   # the picture test reads many frames
                 app.time.sleep(0.16)              # longer than the wait between two changes
             if Capture.n >= frames:
                 cam.quit.set()
-            return True, np.full((48, 64, 3), 90, np.uint8)
+            return True, np.full((48, 64, 3), picture(driver) if picture else 90, np.uint8)
 
         def release(self):
             pass
@@ -224,4 +230,108 @@ def test_a_driver_error_does_not_stop_the_picture(monkeypatch, windows_only):
 
 
 def test_a_project_does_not_bring_its_controls():
-    assert "controls" in app.LOCAL_KEYS
+    assert "controls" in app.LOCAL_KEYS and "control_test" in app.LOCAL_KEYS
+
+
+# ------------------------------------------------------------ the test with the picture
+class Scene:
+    """A pretend camera and its picture, for controls.without_effect().
+
+    works   the controls that change the picture. The other ones take each value, but the
+            picture stays the same: like the microscope with the USB id 349C:3601.
+    level   the grey level of the picture when no control changes it.
+    """
+    def __init__(self, works=("exposure", "gain", "white"), level=120.0, moving=0.0):
+        self.has = {"exposure": dict(lo=-11, hi=-2, step=1, default=-6, can_auto=True, value=-5, auto=True),
+                    "gain": dict(lo=0, hi=255, step=1, default=128, can_auto=False, value=89, auto=False),
+                    "white": dict(lo=0, hi=255, step=1, default=0, can_auto=True, value=29, auto=False)}
+        self.now = {n: (c["value"], c["auto"]) for n, c in self.has.items()}
+        self.works, self.level, self.moving, self.looks, self.changes = works, level, moving, 0, []
+
+    def change(self, wanted):
+        self.changes.append(dict(wanted))
+        self.now.update(wanted)
+
+    def look(self):
+        self.looks += 1
+        if self.level is None:
+            return None
+        blue = green = red = self.level + self.moving * self.looks
+        if "exposure" in self.works:
+            blue = green = red = blue + 8 * (self.now["exposure"][0] + 5)
+        if "gain" in self.works:
+            blue, green, red = (v + (self.now["gain"][0] - 89) / 4 for v in (blue, green, red))
+        if "white" in self.works:
+            blue, red = blue - (self.now["white"][0] - 29) / 10, red + (self.now["white"][0] - 29) / 10
+        return [min(max(v, 0.0), 255.0) for v in (blue, green, red)]
+
+
+def test_each_control_that_changes_the_picture_stays():
+    s = Scene()
+    assert controls.without_effect(s.has, s.change, s.look) == []
+
+
+def test_a_control_that_does_not_change_the_picture_is_found():
+    s = Scene(works=("exposure",))
+    assert controls.without_effect(s.has, s.change, s.look) == ["gain", "white"]
+    s = Scene(works=("white",))
+    assert controls.without_effect(s.has, s.change, s.look) == ["exposure", "gain"]
+
+
+def test_the_test_puts_each_control_back():
+    s = Scene(works=())
+    controls.without_effect(s.has, s.change, s.look)
+    assert s.now == {"exposure": (-5, True), "gain": (89, False), "white": (29, False)}
+    # Each control went to its two ends.
+    assert {"gain": (0, False)} in s.changes and {"gain": (255, False)} in s.changes
+
+
+@pytest.mark.parametrize("scene", [Scene(works=(), level=5.0), Scene(works=(), level=250.0),
+                                   Scene(works=(), level=None), Scene(works=(), moving=3.0)])
+def test_no_result_when_the_picture_is_dark_white_missing_or_moving(scene):
+    assert controls.without_effect(scene.has, scene.change, scene.look) is None
+    assert scene.now == {"exposure": (-5, True), "gain": (89, False), "white": (29, False)}
+
+
+def test_a_camera_without_these_controls_needs_no_picture():
+    s = Scene()
+    assert controls.without_effect({"focus": dict(lo=0, hi=10, value=5, auto=False)}, s.change, s.look) == []
+    assert s.looks == 0 and s.changes == []
+
+
+def gain_only(driver):
+    """The picture of a pretend camera where only the gain has an effect: brighter with more gain."""
+    return 60 + driver.has[controls.PROPERTIES["gain"]][5]
+
+
+def test_the_camera_thread_hides_a_control_without_effect_and_remembers_it(monkeypatch, windows_only):
+    tested = {}
+    cam = session(monkeypatch, full(), {ID: {"white": [3000, False]}}, frames=200, tested=tested, picture=gain_only)
+    assert cam.dead == ["exposure", "white"] and list(cam.controls) == ["gain"]
+    assert tested == {ID: ["exposure", "white"]}
+    # The saved value of a control without effect is not set.
+    d = full()
+    cam = session(monkeypatch, d, {ID: {"white": [3000, False], "gain": [12, False]}}, tested=tested, picture=gain_only)
+    assert d.sets == [(9, 12, 2)] and list(cam.controls) == ["gain"]
+
+
+def test_the_camera_thread_keeps_each_control_when_the_test_is_not_possible(monkeypatch, windows_only):
+    tested = {}
+    cam = session(monkeypatch, full(), {}, frames=200, tested=tested, picture=lambda d: 3)
+    assert tested == {} and cam.dead == []
+
+
+def test_a_change_does_not_bring_back_a_control_without_effect(monkeypatch, windows_only):
+    cam = session(monkeypatch, full(), {}, tested={ID: ["white"]},
+                  during=lambda c: c.set_controls({"gain": (60, False)}))
+    assert list(cam.controls) == ["exposure", "gain"] and cam.controls["gain"]["value"] == 60
+
+
+def test_test_again_tests_the_camera_again(monkeypatch, windows_only):
+    tested = {ID: ["gain"]}
+
+    def during(cam):
+        tested.pop(ID)
+        cam.test_again()
+    cam = session(monkeypatch, full(), {}, frames=200, tested=tested, picture=gain_only, during=during)
+    assert tested == {ID: ["exposure", "white"]} and list(cam.controls) == ["gain"]
