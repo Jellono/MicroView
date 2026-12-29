@@ -27,7 +27,7 @@ PICTURE = "C6E13360-30AC-11D0-A18C-00A0C9118956"       # IAMVideoProcAmp
 # The controls that the app offers, in the order of the window: the interface, and the number
 # of the property in it.
 PROPERTIES = {"exposure": (CAMERA, 4), "gain": (PICTURE, 9), "white": (PICTURE, 7), "focus": (CAMERA, 6)}
-LABELS = {"exposure": "Exposure time", "gain": "Gain", "white": "White balance", "focus": "Focus"}
+LABELS = {"exposure": "Exposure", "gain": "Gain", "white": "White balance", "focus": "Focus"}
 
 
 def with_camera(walk, index, work):
@@ -113,14 +113,23 @@ def read(walk, index):
 
 
 def write(walk, index, wanted):
-    """Set the controls of camera number index, see write_all(). Returns (controls as they are now, refused names)."""
+    """Set the controls of camera number index, see write_all().
+
+    Returns (controls as they are now, refused names, ignored names). Some cameras answer that
+    a change is good, but keep the old value. These controls are "ignored".
+    """
     if os.name != "nt":
-        return {}, []
+        return {}, [], []
 
     def work(ask, call):
+        before = read_all(ask, call)
         refused = write_all(ask, call, wanted)
-        return read_all(ask, call), refused
-    return with_camera(walk, index, work) or ({}, [])
+        now = read_all(ask, call)
+        ignored = [n for n, (value, auto) in wanted.items()
+                   if n in now and n in before and n not in refused and value is not None and not now[n]["auto"]
+                   and now[n]["value"] == before[n]["value"] != fit(before[n], value)]
+        return now, refused, ignored
+    return with_camera(walk, index, work) or ({}, [], [])
 
 
 def fit(c, value):
@@ -129,11 +138,15 @@ def fit(c, value):
     return min(c["lo"] + steps * c["step"], c["hi"])
 
 
-def text(name, value):
-    """Return a value for the user. The exposure is a power of two of a second, the white balance is in kelvin."""
-    if name == "exposure":
-        return f"1/{2 ** -value} s" if value < 0 else f"{2 ** value} s" if value < 6 else str(value)
-    return f"{value} K" if name == "white" else str(value)
+def text(name, c, value):
+    """Return a value of the control c for the user.
+
+    The exposure has no unit. In theory the number is a power of two of a second, but a real
+    microscope gave 30 pictures per second at the number for "4 seconds". The white balance
+    is in kelvin only when the range can be a colour temperature: the same microscope has a
+    range from 0 to 8192.
+    """
+    return f"{value} K" if name == "white" and c["lo"] >= 1000 and c["hi"] <= 20000 else str(value)
 
 
 def saved(entry):

@@ -22,6 +22,7 @@ class Driver:
     def __init__(self, **has):
         self.has = {controls.PROPERTIES[n]: v for n, v in has.items()}
         self.sets, self.refuse = [], False
+        self.stuck = ()                   # numbers of the properties that take a value but do not change
 
     def ask(self, iid):
         return iid if any(i == iid for i, _ in self.has) else None
@@ -40,7 +41,8 @@ class Driver:
             if self.refuse:
                 return -1
             self.sets.append((prop, *args))
-            c[5:] = args
+            if prop not in self.stuck:
+                c[5:] = args
         return 0
 
 
@@ -74,7 +76,7 @@ def test_a_control_that_the_user_cannot_set_is_not_in_the_list(control):
 
 def test_a_camera_number_that_does_not_exist_has_no_controls():
     assert controls.read(app.walk_cameras, 99) == {}
-    assert controls.write(app.walk_cameras, 99, {"gain": (1, False)}) == ({}, [])
+    assert controls.write(app.walk_cameras, 99, {"gain": (1, False)}) == ({}, [], [])
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows gives the list")
@@ -107,11 +109,12 @@ def test_a_refused_change_is_reported():
     assert controls.write_all(d.ask, d.call, {"gain": (8, False)}) == ["gain"]
 
 
-@pytest.mark.parametrize("name, value, text", [
-    ("exposure", -6, "1/64 s"), ("exposure", 0, "1 s"), ("exposure", 1, "2 s"), ("exposure", 156, "156"),
-    ("white", 4600, "4600 K"), ("gain", 12, "12")])
-def test_the_text_of_a_value(name, value, text):
-    assert controls.text(name, value) == text
+@pytest.mark.parametrize("name, lo, hi, value, text", [
+    ("exposure", -11, -2, -6, "-6"), ("white", 2800, 6500, 4600, "4600 K"),
+    ("white", 0, 8192, 2656, "2656"),             # the scale of the H1612 microscope is not in kelvin
+    ("gain", 1024, 16384, 1200, "1200")])
+def test_the_text_of_a_value(name, lo, hi, value, text):
+    assert controls.text(name, dict(lo=lo, hi=hi), value) == text
 
 
 def test_bad_values_in_the_settings_are_ignored():
@@ -178,6 +181,31 @@ def test_a_change_reaches_the_camera_and_only_the_newest_value_counts(monkeypatc
     cam = session(monkeypatch, d, {}, during=move)
     assert d.sets == [(9, 60, 2)]
     assert cam.controls["gain"]["value"] == 60 and cam.refused == []
+
+
+def test_a_control_that_the_camera_does_not_change_is_found(monkeypatch, windows_only):
+    d = full()
+    d.stuck = (9,)                                # the gain, like the H1612 microscope
+    cam = session(monkeypatch, d, {}, during=lambda c: c.set_controls({"gain": (60, False), "white": (3000, False)}))
+    assert cam.ignored == {"gain"} and cam.refused == []
+    assert cam.controls["gain"]["value"] == 8 and cam.controls["white"]["value"] == 3000
+
+
+def test_the_value_that_the_camera_has_already_is_not_ignored(monkeypatch, windows_only):
+    d = full()
+    d.stuck = (9,)
+    cam = session(monkeypatch, d, {}, during=lambda c: c.set_controls({"gain": (8, False), "exposure": (None, False)}))
+    assert cam.ignored == set()
+
+
+def test_a_new_exposure_setting_gives_the_gain_a_new_chance(monkeypatch, windows_only):
+    d = full()
+    d.stuck = (9,)
+
+    def during(cam):
+        cam.ignored = {"gain"}
+        cam.set_controls({"exposure": (-4, False)})        # it was automatic
+    assert session(monkeypatch, d, {}, during=during).ignored == set()
 
 
 def test_a_camera_without_controls_gives_a_picture(monkeypatch, windows_only):

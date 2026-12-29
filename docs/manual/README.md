@@ -382,12 +382,14 @@ The sliders in the Image tab change the picture after the capture. The camera co
 
 | Control | Use |
 |---|---|
-| **Exposure time** | A shorter time brings back detail in bright areas. A longer time shows more in dark areas, but the frame rate can become lower. |
-| **Gain** | Makes a dark picture brighter. It also makes the noise brighter. Try more light or a longer exposure first. |
+| **Exposure** | A lower value brings back detail in bright areas. A higher value shows more in dark areas, but the frame rate can become lower. |
+| **Gain** | Makes a dark picture brighter. It also makes the noise brighter. Try more light or a higher exposure first. |
 | **White balance** | Set it so that white parts look white. |
 | **Focus** | Only for a camera with a focus motor. Calibrate again after you change it. |
 
-The window shows only the controls that your camera has. Many microscopes have no control, or only some of them. **Camera defaults** sets the values of the camera maker. The app keeps your values for each camera, and sets them again when the camera connects.
+The window shows only the controls that your camera has. Many microscopes have no control, or only some of them. Some cameras show a control but do not change it. Then the slider turns off and shows "only the camera sets this".
+
+Each camera has its own scale for the values, so the same number is not the same setting on a different camera. **Camera defaults** sets the values of the camera maker. The app keeps your values for each camera, and sets them again when the camera connects.
 
 This function works on Windows only.
 

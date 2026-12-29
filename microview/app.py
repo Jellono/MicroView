@@ -983,6 +983,7 @@ class Camera(threading.Thread):
         self.sizes, self.using = [], None
         self.microscope, self.choices = microscope, []
         self.controls, self.refused, self.saved_controls = {}, [], {}
+        self.ignored = set()              # controls that the camera has, but that it does not change
         self.wanted, self.wanted_lock = {}, threading.Lock()      # control changes that wait for this thread
         self.found = self.source = ("", "")        # found: the camera of the present connection
         self.quit = threading.Event()
@@ -1011,7 +1012,11 @@ class Camera(threading.Thread):
         with self.wanted_lock:
             wanted, self.wanted = self.wanted, {}
         try:
-            now, self.refused = controls.write(walk_cameras, idx, wanted)
+            now, self.refused, ignored = controls.write(walk_cameras, idx, wanted)
+            # Many cameras lock the gain while the exposure is automatic. So give each control
+            # a new chance when that setting changes.
+            was, new = (c.get("exposure", {}).get("auto") for c in (self.controls, now))
+            self.ignored = (self.ignored if was == new else set()) | set(ignored)
             if now:
                 self.controls = now
         except Exception:
@@ -1064,7 +1069,7 @@ class Camera(threading.Thread):
         resolution, the signal is lost for 3 s, or the picture is stuck for 8 s. It always
         releases the device. run() then starts the next connection.
         """
-        self.controls, self.refused = {}, []
+        self.controls, self.refused, self.ignored = {}, [], set()
         gen, idx = self.gen, self._find()
         if idx is None:
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
@@ -4750,18 +4755,22 @@ class CameraControls:
             self.build(c)
         if c is self.seen:
             return
-        self.seen = c
+        # While the user holds a slider, it stays as it is. Then look again after that.
+        self.seen = None if any("pressed" in row[0].state() for row in self.rows.values()) else c
         for name, (scale, auto, value) in self.rows.items():
-            now = c[name]
+            now, fixed = c[name], name in self.cam.ignored
             auto.set(now["auto"])
             # Do not pull the slider away from the mouse of the user.
             if "pressed" not in scale.state():
-                scale.state(["disabled" if now["auto"] else "!disabled"])
+                scale.state(["disabled" if now["auto"] or fixed else "!disabled"])
                 scale.configure(value=now["value"])
-                value.config(text="automatic" if now["auto"] else controls.text(name, now["value"]))
+                value.config(text="automatic" if now["auto"] else "only the camera sets this" if fixed
+                             else controls.text(name, now, now["value"]))
         kept = self.app.cfg["controls"].get(self.cam.source[0], {})
-        for name in kept:                 # what the camera really took, for the next connection
-            if name in c:
+        for name in list(kept):           # what the camera really took, for the next connection
+            if name in self.cam.ignored:
+                del kept[name]
+            elif name in c:
                 kept[name] = [c[name]["value"], c[name]["auto"]]
         if self.cam.refused:
             names = ", ".join(controls.LABELS[n] for n in self.cam.refused)
@@ -4810,7 +4819,7 @@ class CameraControls:
         if not c or "disabled" in self.rows[name][0].state():
             return                        # disconnected in the meantime, or automatic
         v = controls.fit(c, v)
-        self.rows[name][2].config(text=controls.text(name, v))
+        self.rows[name][2].config(text=controls.text(name, c, v))
         if v != self.app.cfg["controls"].get(self.cam.source[0], {}).get(name, [None])[0]:
             self.send({name: (v, False)})
 
