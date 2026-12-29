@@ -5,15 +5,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
-### Fixed
+### Added
 
-- **Count objects**: the label of an object with a bend is now on the object. Before, it could be next to it. Labels that cover each other move apart, and a thin line shows which object they belong to.
+- **Camera controls** (Capture tab): set the exposure, the gain, the white balance and the focus inside the camera. The window shows only the controls that the camera has. The app keeps the values for each camera. Windows only.
 
 ### Changed
 
 - **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.
 - When **Auto** finds no known microscope, the app asks "Which camera is your microscope?" and shows the cameras. It does not open a webcam that you did not select.
 - macOS: **Auto** no longer opens the first camera without a question, because that is usually the webcam.
+
+### Fixed
+
+- **Count objects**: the label of an object with a bend is now on the object. Before, it could be next to it. Labels that cover each other move apart, and a thin line shows which object they belong to.
 
 ## [1.7.1] - 2026-12-28
 

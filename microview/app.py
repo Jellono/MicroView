@@ -84,7 +84,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import __version__, analysis, calibration, paths, themes
+from . import __version__, analysis, calibration, controls, paths, themes
 from . import help as help_module
 from . import single
 from . import stitch as stitch_module
@@ -109,7 +109,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope")
+              "microscope", "controls")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1047,7 +1047,12 @@ class Camera(threading.Thread):
                    before the first frame. A new camera sets it together with its first frame.
         choices    the names of the cameras that the user can select from, when "Auto" does not
                    know which one is the microscope. Empty in all other cases.
-    The UI thread also sets microscope, the camera_id() that "Auto" looks for first.
+        controls   the controls of the connected camera, see microview/controls.py. A new dict
+                   after each change. Empty when there are none or no camera is connected.
+        refused    the names of the controls that the camera did not accept at the last change.
+    The UI thread also sets microscope, the camera_id() that "Auto" looks for first, and
+    saved_controls, the control values to set at each connection: camera_id() -> {name: [value,
+    automatic]}. It changes a control with set_controls().
     The UI thread changes the device or resolution with configure(), and stops the thread with
     quit.set(). The thread is a daemon, so a blocked camera driver cannot keep the app alive.
     """
@@ -1065,6 +1070,9 @@ class Camera(threading.Thread):
         self.connected, self.status, self.names = False, "Starting…", []
         self.sizes, self.using = [], None
         self.microscope, self.choices = microscope, []
+        self.controls, self.refused, self.saved_controls = {}, [], {}
+        self.ignored = set()              # controls that the camera has, but that it does not change
+        self.wanted, self.wanted_lock = {}, threading.Lock()      # control changes that wait for this thread
         self.found = self.source = ("", "")        # found: the camera of the present connection
         self.quit = threading.Event()
 
@@ -1077,6 +1085,31 @@ class Camera(threading.Thread):
         self.device, self.res = device, res
         self.gen += 1
         self.using, self.choices = None, []
+
+    def set_controls(self, wanted):
+        """Change controls of the camera. Called on the UI thread. wanted: {name: (value, automatic)}.
+
+        The camera thread does the work at the next frame, because a driver can be slow. When
+        a slider moves fast, only the newest value of each control is used.
+        """
+        with self.wanted_lock:
+            self.wanted.update(wanted)
+
+    def _write_controls(self, idx):
+        """Send the waiting control changes to camera number idx. An error must not stop the picture."""
+        with self.wanted_lock:
+            wanted, self.wanted = self.wanted, {}
+        try:
+            now, self.refused, ignored = controls.write(walk_cameras, idx, wanted)
+            # Many cameras lock the gain while the exposure is automatic. So give each control
+            # a new chance when that setting changes.
+            was, new = (c.get("exposure", {}).get("auto") for c in (self.controls, now))
+            self.ignored = (self.ignored if was == new else set()) | set(ignored)
+            if now:
+                self.controls = now
+        except Exception:
+            log.exception("camera controls")
+            self.refused = list(wanted)
 
     def _find(self):
         """Return the OpenCV number of the wanted camera, or None when it is not connected.
@@ -1124,6 +1157,7 @@ class Camera(threading.Thread):
         resolution, the signal is lost for 3 s, or the picture is stuck for 8 s. It always
         releases the device. run() then starts the next connection.
         """
+        self.controls, self.refused, self.ignored = {}, [], set()
         gen, idx = self.gen, self._find()
         if idx is None:
             self.status = "Microscope not found: plug it in and choose PC Camera on its screen"
@@ -1142,6 +1176,13 @@ class Camera(threading.Thread):
         if gen != self.gen:
             return                        # the user chose something else in the meantime
         self.sizes, self.using = sizes, res
+        try:
+            has = controls.read(walk_cameras, idx)
+        except Exception:
+            log.exception("camera controls")
+            has = {}
+        with self.wanted_lock:            # a change for the camera before this one is not for this camera
+            self.wanted = {k: v for k, v in controls.saved(self.saved_controls.get(self.found[0])).items() if k in has}
         # DirectShow on Windows, because list_cameras() numbers the cameras the DirectShow way.
         # On Linux and macOS OpenCV picks the backend of the system (V4L2, AVFoundation).
         cap = cv2.VideoCapture(idx, cv2.CAP_DSHOW if os.name == "nt" else cv2.CAP_ANY)
@@ -1160,7 +1201,7 @@ class Camera(threading.Thread):
             # t0, n: start time and frame count of the current frame-rate measurement.
             # prev: the sample of the last frame, to detect a stuck picture.
             good = changed = time.time()
-            t0, n, prev = good, 0, None
+            t0, n, prev, set_at = good, 0, None, 0.0
             while not self.quit.is_set() and gen == self.gen:
                 ok, f = cap.read()
                 now = time.time()
@@ -1184,6 +1225,13 @@ class Camera(threading.Thread):
                 if not self.connected and probe.mean() < 3 and now - t0 < 6:
                     self.status = "Warming up…"
                     continue
+                if not self.connected:
+                    self.controls = has   # together with the first frame, so they belong to this source
+                # Set the controls after the first frame: some cameras forget them when the
+                # stream starts. Wait a little between changes, so the picture keeps moving.
+                if self.wanted and now - set_at > 0.15:
+                    self._write_controls(idx)
+                    set_at = time.time()
                 self.source = self.found
                 self.frame, self.seq, self.seen, self.connected = f, self.seq + 1, now, True
                 n += 1
@@ -1485,6 +1533,9 @@ class App:
         self.uiq = queue.Queue()
         self.io = ThreadPoolExecutor(1)
         self.cam = camera or Camera(self.cfg["device"], self.cfg["res"], self.cfg["microscope"])
+        self.cfg["controls"] = {k: v for k, v in self.cfg["controls"].items() if isinstance(v, dict)}
+        self.cam.saved_controls = self.cfg["controls"]
+        self.controls_win = None          # the open window for the camera controls, see CameraControls
         self.chosen = self.cfg["device"]  # the camera that the user of this computer selected, see remember_camera()
         self.eng = Engine(self.cam, lambda m: self.uiq.put(lambda: self.say(m, True)))
         self.eng.adj = dict(self.cfg["adj"])
@@ -1561,13 +1612,14 @@ class App:
             recent        the paths of the last projects, newest first
             update_check  ask GitHub for a newer version at each start
             microscope    the camera_id() that "Auto" looks for first, or "", see remember_camera()
+            controls      the camera controls that the user set: camera_id() -> {name: [value, automatic]}
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
-                   snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="")
+                   snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", controls={})
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -1954,10 +2006,13 @@ class App:
             values=[AUTO, *dict.fromkeys(self.cam.names)]))
         self.dev_box.pack(fill="x", pady=2)
         self.res = tk.StringVar(value=self.cfg["res"])
-        self.res_box = self.combo(f, self.res, RESOLUTIONS, self.reconfigure, "resolution")
+        rf = ttk.Frame(f)
+        rf.pack(fill="x", pady=2)
+        self.button(rf, "Camera controls…", self.show_controls).pack(side="right", padx=(4, 0))
+        self.res_box = self.combo(rf, self.res, RESOLUTIONS, self.reconfigure, "resolution", width=12)
         # Offer the sizes that the connected camera has, each time the user opens the list.
         self.res_box.configure(postcommand=lambda: self.res_box.configure(values=self.cam.sizes or RESOLUTIONS))
-        self.res_box.pack(fill="x", pady=2)
+        self.res_box.pack(side="left", fill="x", expand=True)
         self.head(f, "Snapshots")
         self.fmt = tk.StringVar(value=self.cfg["fmt"])
         ff = ttk.Frame(f)
@@ -2612,6 +2667,12 @@ class App:
         if self.cam.connected and ident and name == self.dev.get() == self.chosen and ident != self.cfg["microscope"]:
             self.cfg["microscope"] = self.cam.microscope = ident
             self.save_settings()
+
+    def show_controls(self):
+        """Open the window with the controls of the camera, or bring it to the front."""
+        if self.controls_win:
+            return self.controls_win.win.lift()
+        self.controls_win = CameraControls(self)
 
     def ask_camera(self):
         """Show or hide the question "Which camera is your microscope?" over the picture. slow_update() calls this.
@@ -3700,7 +3761,7 @@ class App:
         use_theme(name)
         for w in self.root.winfo_children():          # also closes the Project files window and dialogs
             w.destroy()
-        self.files_win = None
+        self.files_win = self.controls_win = None
         self.thumbs, self.photo, self.shown_seq = [], None, -1
         self.helper = Help(self, types.SimpleNamespace(**globals()))
         self.build()
@@ -4211,7 +4272,7 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()
@@ -4636,6 +4697,8 @@ class App:
             self.come_front()
         self.remember_camera()
         self.ask_camera()
+        if self.controls_win:
+            self.controls_win.follow()
         e = self.eng
         cam = self.cam
         self.fps_lbl.config(text=fps_text(cam.connected, cam.fps, time.time() - cam.seen),
@@ -4762,6 +4825,122 @@ class App:
             self.project.close()
         self.cam.join(4)
         self.root.destroy()
+
+
+class CameraControls:
+    """The window with the controls of the connected camera. App.controls_win points to the open window.
+
+    It shows only the controls that the camera has. It stays open next to the live picture, so
+    the user sees each change. follow() keeps it right: it runs five times a second. All
+    methods run on the UI thread, and Camera.set_controls() passes the changes on.
+    """
+
+    def __init__(self, app):
+        self.app, self.cam = app, app.cam
+        self.shown, self.seen, self.rows = None, None, {}
+        self.win = tk.Toplevel(app.root, bg=PANEL, padx=14, pady=12)
+        self.win.title("Camera controls")
+        self.win.transient(app.root)
+        self.win.resizable(False, False)
+        self.win.protocol("WM_DELETE_WINDOW", self.close)
+        # At the top left of the picture, so it hides as little as possible.
+        self.win.geometry(f"+{app.cv.winfo_rootx() + 12}+{app.cv.winfo_rooty() + 12}")
+        self.box = ttk.Frame(self.win)
+        self.box.pack(fill="both")
+        self.follow()
+
+    def close(self):
+        self.app.controls_win = None
+        self.app.save_settings()
+        self.win.destroy()
+
+    def follow(self):
+        """Build the window again for a different camera, and show the values that the camera has now."""
+        c = self.cam.controls if self.cam.connected else {}
+        key = (self.cam.connected, self.cam.source[0], tuple(c))
+        if key != self.shown:
+            self.shown, self.seen = key, None
+            self.build(c)
+        if c is self.seen:
+            return
+        # While the user holds a slider, it stays as it is. Then look again after that.
+        self.seen = None if any("pressed" in row[0].state() for row in self.rows.values()) else c
+        for name, (scale, auto, value) in self.rows.items():
+            now, fixed = c[name], name in self.cam.ignored
+            auto.set(now["auto"])
+            # Do not pull the slider away from the mouse of the user.
+            if "pressed" not in scale.state():
+                scale.state(["disabled" if now["auto"] or fixed else "!disabled"])
+                scale.configure(value=now["value"])
+                value.config(text="automatic" if now["auto"] else "only the camera sets this" if fixed
+                             else controls.text(name, now, now["value"]))
+        kept = self.app.cfg["controls"].get(self.cam.source[0], {})
+        for name in list(kept):           # what the camera really took, for the next connection
+            if name in self.cam.ignored:
+                del kept[name]
+            elif name in c:
+                kept[name] = [c[name]["value"], c[name]["auto"]]
+        if self.cam.refused:
+            names = ", ".join(controls.LABELS[n] for n in self.cam.refused)
+            self.app.say(f"The camera did not accept the change: {names}", True, 8)
+
+    def build(self, c):
+        """Make one row for each control in c, or a text when there are none."""
+        self.rows = {}
+        for w in self.box.winfo_children():
+            w.destroy()
+        if not c:
+            ttk.Label(self.box, justify="left", wraplength=320, text=(
+                "This camera has no controls that Micro View can set. Use the sliders in the Image tab."
+                if self.cam.connected else "No camera is connected.")).pack(anchor="w")
+            return
+        for name, one in c.items():
+            top = ttk.Frame(self.box)
+            top.pack(fill="x", pady=(4, 0))
+            ttk.Label(top, text=controls.LABELS[name]).pack(side="left")
+            value = ttk.Label(top, style="Dim.TLabel")
+            value.pack(side="right")
+            scale = ttk.Scale(self.box, from_=one["lo"], to=one["hi"], length=320, takefocus=0,
+                              command=lambda v, n=name: self.moved(n, float(v)))
+            scale.pack(fill="x")
+            auto = tk.BooleanVar(value=one["auto"])
+            if one["can_auto"]:
+                ttk.Checkbutton(self.box, text="Automatic", variable=auto, takefocus=0,
+                                command=lambda n=name: self.toggled(n)).pack(anchor="w")
+            self.rows[name] = scale, auto, value
+            self.app.helper.tip(scale, "control_" + name)
+        self.app.row(self.box, ("Camera defaults", self.defaults))
+
+    def send(self, wanted):
+        """Pass changes to the camera, and keep them for this camera. wanted: {name: (value, automatic)}."""
+        ident = self.cam.source[0]
+        kept = self.app.cfg["controls"].setdefault(ident, {})
+        for name, (value, auto) in wanted.items():
+            if value is None:
+                value = self.cam.controls.get(name, {}).get("value", 0)
+            kept[name] = [value, auto]
+        self.cam.set_controls(wanted)
+
+    def moved(self, name, v):
+        """The user moved the slider of a control."""
+        c = self.cam.controls.get(name)
+        if not c or "disabled" in self.rows[name][0].state():
+            return                        # disconnected in the meantime, or automatic
+        v = controls.fit(c, v)
+        self.rows[name][2].config(text=controls.text(name, c, v))
+        if v != self.app.cfg["controls"].get(self.cam.source[0], {}).get(name, [None])[0]:
+            self.send({name: (v, False)})
+
+    def toggled(self, name):
+        """The user clicked the Automatic box of a control. None keeps the value that the camera uses now."""
+        if name in self.cam.controls:
+            self.send({name: (None, self.rows[name][1].get())})
+
+    def defaults(self):
+        """Set the values that the driver gives as the default, and forget the saved ones."""
+        c = self.cam.controls
+        self.cam.set_controls({n: (one["default"], one["can_auto"]) for n, one in c.items()})
+        self.app.cfg["controls"].pop(self.cam.source[0], None)
 
 
 class ProjectFiles:
