@@ -11,6 +11,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - When **Auto** finds no known microscope, the app asks "Which camera is your microscope?" and shows the cameras. It does not open a webcam that you did not select.
 - macOS: **Auto** no longer opens the first camera without a question, because that is usually the webcam.
 
+### Fixed
+
+- **Windows uninstaller**: when Micro View was open, the removal left most of the program files on the computer. The uninstaller now asks you to close Micro View first.
+
 ## [1.7.1] - 2026-12-28
 
 ### Fixed
