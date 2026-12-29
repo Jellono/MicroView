@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **Count objects**: the label of an object with a bend is now on the object. Before, it could be next to it. Labels that cover each other move apart, and a thin line shows which object they belong to.
+
 ### Changed
 
 - **Auto (microscope)** now finds any microscope that you selected one time, not only the model `349C:3601`.

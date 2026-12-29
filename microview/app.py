@@ -45,6 +45,7 @@ Author: David Libby
 import copy
 import csv
 import ctypes
+import functools
 import html
 import io
 import json
@@ -673,6 +674,85 @@ def tolerance(a, mmpp):
     return abs(diff) <= tol[1] + 1e-9, diff
 
 
+@functools.lru_cache(maxsize=2000)
+def label_point(pts):
+    """Return the place for the label of an outline: a point inside it.
+
+    pts  the corners as a tuple of tuples, so the result can be remembered. The marks are
+         drawn again for each new picture, and their corners stay the same.
+
+    The mean of the corners is the best place when it is well inside the shape. A shape with a
+    bend can have its mean outside. The label then goes to a point far from the border. A long
+    shape has many such points, and the one nearest to the mean is used.
+    """
+    c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
+    outline = np.array(pts, np.float32)
+    low = outline.min(axis=0)
+    size = float((outline.max(axis=0) - low).max())
+    if size <= 0:
+        return c
+    for grid in (200, 1000):              # the fine grid is only for very thin shapes
+        # Draw the shape on a small grid. The distance transform then gives the distance of
+        # each cell to the border. The 1 leaves an empty edge around the shape.
+        s = grid / size
+        cells = np.zeros((grid + 3, grid + 3), np.uint8)
+        cv2.fillPoly(cells, [np.round((outline - low) * s + 1).astype(np.int32)], 255)
+        depth = cv2.distanceTransform(cells, cv2.DIST_L2, 3)
+        far = float(depth.max())
+        if cv2.pointPolygonTest(outline, c, True) >= far / s / 2:
+            return c
+        rows, cols = np.nonzero(depth >= far * 0.8)
+        x, y = (cols - 1) / s + low[0], (rows - 1) / s + low[1]
+        i = int(np.argmin(np.hypot(x - c[0], y - c[1])))
+        p = (float(x[i]), float(y[i]))
+        if cv2.pointPolygonTest(outline, p, False) >= 0:
+            return p
+    return min(pts, key=lambda q: math.dist(q, c))    # thinner than one cell: use a corner
+
+
+def place_labels(boxes, movable):
+    """Move labels that cover each other. Returns the shift (dx, dy) of each label, in the same order.
+
+    boxes    (centre x, centre y, width, height) of each label, in the pixels of the painter.
+    movable  True for each label that can move. The labels of object outlines can. All
+             other labels stay, because their place has a meaning, and the others avoid them.
+
+    A label moves to the nearest free place around it. When there is none near, it stays: a
+    label that is far from its object would be harder to read than one that is covered.
+    """
+    if len(boxes) < 2 or not any(movable):
+        return [(0.0, 0.0)] * len(boxes)
+    x, y = boxes[0][:2]                   # relative places, so a moved view needs no new search
+    return _place_labels(tuple((round(b[0] - x), round(b[1] - y), round(b[2]), round(b[3])) for b in boxes),
+                         tuple(movable))
+
+
+@functools.lru_cache(maxsize=8)
+def _place_labels(boxes, movable):
+    """The search of place_labels(). The result is remembered, because most pictures have the same labels."""
+    shifts = [(0.0, 0.0)] * len(boxes)
+    # The free places to try, as shares of the size of the label, the nearest first.
+    steps = np.array([(i * 0.55, j * 1.0) for i in range(-3, 4) for j in range(-5, 6)])
+    done = np.empty((len(boxes), 4))      # the labels that have their final place
+    n = 0
+    for i in sorted(range(len(boxes)), key=lambda i: movable[i]):     # the fixed labels first
+        x, y, w, h = boxes[i]
+        if movable[i] and n:
+            def free(at):
+                """For each place in at: True when no finished label is there."""
+                gap = np.abs(at[:, None, :] - done[None, :n, :2]) - (done[None, :n, 2:] + (w, h)) / 2
+                return ~(gap < 0).all(axis=2).any(axis=1)
+            if not free(np.array([[x, y]], float))[0]:
+                off = steps * (w + 2, h + 2)
+                off = off[np.argsort(np.hypot(*off.T), kind="stable")]
+                ok = np.flatnonzero(free(off + (x, y)))
+                if len(ok):
+                    shifts[i] = tuple(map(float, off[ok[0]]))
+        done[n] = x + shifts[i][0], y + shifts[i][1], w, h
+        n += 1
+    return shifts
+
+
 def primitives(a, mmpp, unit):
     """Shapes for one annotation, in image pixels; shared by screen and saved files.
 
@@ -689,7 +769,8 @@ def primitives(a, mmpp, unit):
         ("cap", at, towards)          a short cross line at the end "at" of a distance line
         ("circle", centre, radius)
         ("arrow", from, to)           a line with an arrow head at "to"
-        ("text", position, string)    a label with its centre at the position
+        ("text", position, string)    a label with its centre at the position. A fourth value
+                                      True means that place_labels() can move it.
 
     The meaning of the points depends on the type:
         Distance, Rectangle, Arrow   the two ends of the drag
@@ -729,13 +810,12 @@ def primitives(a, mmpp, unit):
         out = [("line", list(pts) + [p0])]
         # nxt pairs each corner with the next one, and the last with the first. The area comes
         # from the shoelace formula, which works for any outline that does not cross itself.
-        # The label goes at the mean of the corners.
         if len(pts) > 2:
             nxt = list(pts[1:]) + [p0]
             area = abs(sum(a_[0] * b[1] - b[0] * a_[1] for a_, b in zip(pts, nxt))) / 2
             per = sum(math.dist(a_, b) for a_, b in zip(pts, nxt))
-            c = (sum(q[0] for q in pts) / len(pts), sum(q[1] for q in pts) / len(pts))
-            out.append(("text", c, f"{fmt_area(area, mmpp, unit)}\nperimeter {fmt_len(per, mmpp, unit)}"))
+            c = label_point(tuple((float(q[0]), float(q[1])) for q in pts))
+            out.append(("text", c, f"{fmt_area(area, mmpp, unit)}\nperimeter {fmt_len(per, mmpp, unit)}", True))
         return out
     if t == "Arrow":
         return [("arrow", p0, p1), ("text", p0, a.get("text", ""))]
@@ -838,8 +918,16 @@ def render_overlay(size, items):
             else:
                 d.line(pr[1], fill="#5f7f8f" if k == "grid" else col,
                        width={"grid": 1, "bar": lw * 3}.get(k, lw))
-    for col, (_, pos, txt) in texts:      # labels last so lines never cross them
-        box = d.multiline_textbbox(pos, txt, font=font, anchor="mm", align="center")
+    # Labels last, so lines never cross them. A label that moved gets a thin line to its place.
+    found = [d.multiline_textbbox(pr[1], pr[2], font=font, anchor="mm", align="center") for _, pr in texts]
+    shifts = place_labels([((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, b[2] - b[0] + 10, b[3] - b[1] + 6) for b in found],
+                          [len(pr) > 3 for _, pr in texts])
+    for (col, pr), (dx, dy) in zip(texts, shifts):
+        if dx or dy:
+            d.line([pr[1], (pr[1][0] + dx, pr[1][1] + dy)], fill=col, width=max(1, lw // 2))
+    for (col, pr), box, (dx, dy) in zip(texts, found, shifts):
+        pos, txt = (pr[1][0] + dx, pr[1][1] + dy), pr[2]
+        box = (box[0] + dx, box[1] + dy, box[2] + dx, box[3] + dy)
         d.rectangle((box[0] - 5, box[1] - 3, box[2] + 5, box[3] + 3), fill=(16, 20, 24, 255))
         d.multiline_text(pos, txt, font=font, fill=col, anchor="mm", align="center")
     arr = np.array(im)
@@ -2659,25 +2747,45 @@ class App:
             items.append((self.draft["color"], primitives(self.draft, self.mmpp(), self.unit.get())))
         for col, prims in items:
             for pr in prims:
-                self.draw(col, pr)
+                if pr[0] != "text":
+                    self.draw(col, pr)
+        self.draw_labels([(col, pr) for col, prims in items for pr in prims if pr[0] == "text" and pr[2]])
         self.draw_stitch_map()
 
+    def draw_labels(self, texts):
+        """Draw the labels on the canvas, over all lines. texts is a list of (colour, "text" shape).
+
+        A label that covers another one moves a little, see place_labels(). A thin line then
+        shows the place that it belongs to.
+        """
+        cv, kw = self.cv, dict(tags="ov")
+        found = []
+        for col, pr in texts:
+            t = cv.create_text(*self.to_cv(pr[1]), text=pr[2], fill=col, justify="center",
+                               font=("Segoe UI Semibold", 10), **kw)
+            found.append((t, cv.bbox(t)))
+        shifts = place_labels([((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, b[2] - b[0] + 8, b[3] - b[1] + 4)
+                               for _, b in found], [len(pr) > 3 for _, pr in texts])
+        for (col, pr), (dx, dy) in zip(texts, shifts):
+            if dx or dy:
+                x, y = self.to_cv(pr[1])
+                cv.create_line(x, y, x + dx, y + dy, fill=col, width=1, **kw)
+        for (t, b), (dx, dy) in zip(found, shifts):
+            cv.create_rectangle(b[0] + dx - 4, b[1] + dy - 2, b[2] + dx + 4, b[3] + dy + 2, fill="#101418",
+                                outline="", **kw)
+            if dx or dy:
+                cv.move(t, dx, dy)
+            cv.tag_raise(t)
+
     def draw(self, col, pr):
-        """Draw one shape from primitives() or guides() on the canvas, in the colour col.
+        """Draw one shape from primitives() or guides() on the canvas, in the colour col. Labels: draw_labels().
 
         The shape is in image pixels, and to_cv() converts each point. Line widths and text
         size are in screen pixels, so they do not change with the zoom. This is the screen
         twin of render_overlay(), which draws the same shapes into saved files.
         """
         k, cv, kw = pr[0], self.cv, dict(tags="ov")
-        if k == "text":
-            if pr[2]:
-                t = cv.create_text(*self.to_cv(pr[1]), text=pr[2], fill=col, justify="center",
-                                   font=("Segoe UI Semibold", 10), **kw)
-                b = cv.bbox(t)
-                cv.tag_lower(cv.create_rectangle(b[0] - 4, b[1] - 2, b[2] + 4, b[3] + 2, fill="#101418",
-                                                 outline="", **kw), t)
-        elif k == "circle":
+        if k == "circle":
             (x, y), r = self.to_cv(pr[1]), pr[2] * self.scale
             cv.create_oval(x - r, y - r, x + r, y + r, outline=col, width=2, **kw)
         elif k == "cap":
