@@ -68,3 +68,46 @@ function Relaunch: Boolean;
 begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
+
+{ True when MicroView.exe is in use. Windows does not let a program write to an .exe file
+  that runs, so this also finds a window of a different user. The file stays as it is. }
+function AppIsOpen: Boolean;
+var
+  Exe: String;
+  F: TFileStream;
+begin
+  Result := False;
+  Exe := ExpandConstant('{app}\MicroView.exe');
+  if not FileExists(Exe) then
+    Exit;
+  try
+    F := TFileStream.Create(Exe, fmOpenReadWrite or fmShareDenyNone);
+    F.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ The uninstaller calls this first. Windows cannot delete a program that runs, so most of the
+  program files would stay. The user must close Micro View, or stop the removal.
+  This is not done with AppMutex, because that also stops the setup program. An update from
+  inside the app starts the setup program while the app is still closing.
+  An uninstall with /SUPPRESSMSGBOXES cannot ask. It stops, and nothing is removed. }
+function InitializeUninstall: Boolean;
+var
+  Tries: Integer;
+begin
+  Result := True;
+  { A program that is just closing, or a virus scanner, can hold the file for a moment. }
+  Tries := 0;
+  while AppIsOpen and (Tries < 10) do
+  begin
+    Sleep(300);
+    Tries := Tries + 1;
+  end;
+  while Result and AppIsOpen do
+    Result := SuppressibleMsgBox('Micro View is open.' + #13#10#13#10 +
+      'Close Micro View, and then click Retry.' + #13#10 +
+      'Click Cancel to keep Micro View on this computer.',
+      mbError, MB_RETRYCANCEL, IDCANCEL) = IDRETRY;
+end;

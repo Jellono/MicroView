@@ -92,7 +92,7 @@ You do not need Python for this.
 3. Run the file. Windows can show the warning "Windows protected your PC", because the installer is not signed. Click **More info**, then **Run anyway**.
 4. Start **Micro View** from the Start menu.
 
-The installer needs no administrator rights. To remove the app, use **Settings > Apps** in Windows. Your pictures, projects and settings stay.
+The installer needs no administrator rights. To remove the app, close it, and then use **Settings > Apps** in Windows. Your pictures, projects and settings stay.
 
 ### All systems: from the source
 

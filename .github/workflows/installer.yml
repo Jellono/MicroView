@@ -64,8 +64,20 @@ jobs:
           $p = Start-Process "$dir\MicroView.exe" -ArgumentList '--self-test', "$PWD\installed.txt" -Wait -PassThru
           Get-Content installed.txt
           if ($p.ExitCode -ne 0) { throw "The self-test of the installed program failed" }
+          # The uninstaller must not remove a program that is open (ticket 3).
+          $env:MICROVIEW_HOME = "$env:RUNNER_TEMP\MicroViewHome"
+          $files = (Get-ChildItem $dir -Recurse -File).Count
+          $app = Start-Process "$dir\MicroView.exe" -PassThru
+          Start-Sleep 8
+          if ($app.HasExited) { throw "The installed program did not stay open" }
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -eq 0) { throw "The uninstaller ran while the program was open" }
+          if ((Get-ChildItem $dir -Recurse -File).Count -ne $files) { throw "The uninstaller removed files of an open program" }
+          Stop-Process $app -Force
+          $app.WaitForExit()
           $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "The uninstaller ended with code $($p.ExitCode)" }
+          if (Test-Path "$dir\MicroView.exe") { throw "The uninstaller left the program" }
           "Installer size: {0:N1} MB" -f ((Get-Item $setup).Length / 1MB)
       - uses: actions/upload-artifact@v4
         with:

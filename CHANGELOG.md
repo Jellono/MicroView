@@ -22,6 +22,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - **Count objects**: the label of an object with a bend is now on the object. Before, it could be next to it. Labels that cover each other move apart, and a thin line shows which object they belong to.
+- **Windows uninstaller**: when Micro View was open, the removal left most of the program files on the computer. The uninstaller now asks you to close Micro View first.
 
 ## [1.7.1] - 2026-12-28
 
