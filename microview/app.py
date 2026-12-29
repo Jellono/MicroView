@@ -899,16 +899,9 @@ def load_image(path):
     return bgr, meta
 
 
-def area_text(pct, alarm, match):
-    """Return the result of an area for the list in the Compare tab.
-
-    pct, alarm  the result of analysis.check_areas(). pct is None when there is no result.
-    match       Engine.match. False means that nothing was compared, so the app cannot say
-                that the area is outside the picture.
-    """
-    if pct is None:
-        return "not checked" if match is False else "not in view"
-    return f"{pct:.1f} %" + (" !" if alarm else "")
+def area_text(r, alarm=" !"):
+    """Return an analysis.AreaResult as text. alarm is the text after the value when it is above the limit."""
+    return r.why if r.pct is None else f"{r.pct:.1f} %" + (alarm if r.alarm else "")
 
 
 def load_areas(path, size):
@@ -1165,7 +1158,7 @@ class Engine(threading.Thread):
         out        the picture to show: plain, combined with the reference when comparing.
         unmoved    like plain, but never lined up with the reference.
         diff       how much the picture differs from the reference, in percent, or None.
-        found      a list of (area, percent, alarm) for the areas.
+        found      a list of (area, analysis.AreaResult) for the areas.
         match      False when the picture does not fit the reference, so nothing was compared.
                    None when there is nothing to line up.
         place      the matrix that gives, for a point in the reference, its place in the picture
@@ -1248,7 +1241,7 @@ class Engine(threading.Thread):
             self.pos = self.aligner[1].find(img) if line_up else None
             self.match = self.pos is not None if line_up else None
             if self.match is False:
-                self.diff, self.found, self.place = None, [(a, None, None) for a in areas], None
+                self.diff, self.found, self.place = None, [(a, analysis.AreaResult(None, False, "not checked")) for a in areas], None
         if self.match is False:
             return img, None
         moved, valid, comparing = img, None, self.cmp_mode != "Off"
@@ -1256,7 +1249,7 @@ class Engine(threading.Thread):
             moved, valid = align.warp(img, self.pos), align.inside(self.pos, ref.shape)
         if due:
             self.diff = analysis.difference(moved, ref, valid=valid)[0]
-            self.found = [(a, *r) for a, r in zip(areas, analysis.check_areas(moved, ref, areas, valid))]
+            self.found = list(zip(areas, analysis.check_areas(moved, ref, areas, valid)))
         self.place = self.pos if self.pos is not None and not comparing else np.eye(2, 3)
         return (moved, valid) if comparing else (img, None)
 
@@ -3148,8 +3141,8 @@ class App:
             out.append(f"Difference to reference: {d:.1f} %" + (" (ALARM)" if limit is not None and d > limit else ""))
         elif self.eng.match is False:
             out.append("The picture does not fit the reference, so it was not compared")
-        for a, pct, alarm in self.eng.found if self.eng.match is not False else ():
-            out.append(f"Area {a['name']}: " + ("not in view" if pct is None else f"{pct:.1f} %" + (" (ALARM)" if alarm else "")))
+        for a, r in self.eng.found if self.eng.match is not False else ():
+            out.append(f"Area {a['name']}: {area_text(r, ' (ALARM)')}")
         return ". ".join(out)
 
     def report_pdf(self):
@@ -4600,10 +4593,10 @@ class App:
 
     def show_areas(self):
         """Show the last result of each area in the list. slow_update() calls this."""
-        for i, (a, pct, alarm) in enumerate(self.eng.found):
+        for i, (_, r) in enumerate(self.eng.found):
             if self.area_tree.exists(str(i)):
-                self.area_tree.set(str(i), "now", area_text(pct, alarm, self.eng.match))
-                self.area_tree.item(str(i), tags=("alarm",) if alarm else ())
+                self.area_tree.set(str(i), "now", area_text(r))
+                self.area_tree.item(str(i), tags=("alarm",) if r.alarm else ())
 
     def add_area(self):
         """Show the reference and let the user drag a box on it. finish_new_area() does the rest."""
@@ -4625,7 +4618,7 @@ class App:
         self.msg_until = 0
         if x1 - x0 < 8 or y1 - y0 < 8:
             return self.say("This box is too small. Drag a larger one", True)
-        a = self.ask_area({"name": f"Area {len(self.eng.areas) + 1}", "limit": 5.0, "box": [x0, y0, x1, y1]})
+        a = self.ask_area({"name": f"Area {len(self.eng.areas) + 1}", "limit": 10.0, "box": [x0, y0, x1, y1]})
         self.cancel()
         if a:
             self.set_areas([*self.eng.areas, a])
@@ -4665,12 +4658,14 @@ class App:
         place, out = self.eng.place, []
         if place is None:
             return out
-        for a, pct, alarm in self.eng.found:
+        for a, r in self.eng.found:
             x0, y0, x1, y1 = a["box"]
-            pts = [tuple(map(float, place[:, :2] @ q + place[:, 2])) for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
-            label = a["name"] + ("" if pct is None else f"  {pct:.1f} %" + ("  ALARM" if alarm else ""))
+            # First the own place of the area, then the place of the whole picture.
+            own = np.eye(2, 3) if r.place is None else r.place
+            pts = [tuple(map(float, place[:, :2] @ (own[:, :2] @ q + own[:, 2]) + place[:, 2])) for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+            label = f"{a['name']}  {area_text(r, '  ALARM')}"
             top = min(pts, key=lambda q: q[1])
-            out.append((GUIDE_COLOUR if pct is None else TOL_OUT if alarm else TOL_OK,
+            out.append((GUIDE_COLOUR if r.pct is None else TOL_OUT if r.alarm else TOL_OK,
                         [("line", [*pts, pts[0]]), ("text", ((pts[0][0] + pts[1][0]) / 2, top[1]), label)]))
         return out
 
@@ -4806,7 +4801,7 @@ class App:
                 self.say(problem, True, secs=12)
         d, limit = e.diff, self.alarm_limit()
         over = d is not None and limit is not None and d > limit
-        bad = [a["name"] for a, _, alarm in e.found if alarm]
+        bad = [a["name"] for a, r in e.found if r.alarm]
         text = "" if d is None else f"Difference to the reference: {d:.1f} %" + ("   ALARM" if over else "")
         if e.match is False:
             text = "This picture does not fit the reference, so it is not compared. Move the part nearer to the " \

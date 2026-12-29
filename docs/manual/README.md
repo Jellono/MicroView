@@ -490,7 +490,7 @@ Below the slider, the app shows how much of the picture differs from the referen
 
 A part is never in exactly the same position as the reference part. With **Line up with the reference** selected, the app moves and turns the picture until it fits the reference. It does not count the strip at the edge that is only in one of the two pictures.
 
-- The app cannot correct a different zoom.
+- The app corrects a small difference in size, up to 6 %. It cannot correct a different zoom.
 - If the app finds no reliable position, it shows a message and does not compare. Move the part nearer to the position of the reference part.
 - While a compare style is on, the picture that you see is the moved one. Select **Off** to see the camera picture. Marks that you made before can then be a little off.
 
@@ -502,11 +502,13 @@ One small missing part changes less than 1 % of the full picture. So the alarm f
 2. Click **Add area…** The app shows the reference.
 3. Drag a box closely around the part.
 4. Type a name, for example `R5`.
-5. Type the limit in percent. Start with 5 %.
+5. Type the limit in percent. Start with 10 %.
 6. Do these steps again for each part.
 7. Click **Save reference…** to keep the areas for the next time.
 
-A good area has a green box. An area above its limit has a red box and shows **ALARM**. "Not in view" means that more than half of the area is outside the picture. "Not checked" means that the picture does not fit the reference. The app writes the result of each area in the notes when you log a result.
+A good area has a green box. An area above its limit has a red box and shows **ALARM**. "Not in view" means that more than half of the area is outside the picture. "Not checked" means that the picture, or the surroundings of the area, does not fit the reference.
+
+A part that is higher than its base moves more in the picture, like a near object when you move your head. The app lines up each area by its own surroundings, so the box follows the part. The value for the full picture cannot do this. After a large move it can show an alarm for a good part, so put the part in almost the same position. The app writes the result of each area in the notes when you log a result.
 
 Test the limits with some good parts before you use them. The parts and the light are always a little different.
 

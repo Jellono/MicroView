@@ -12,7 +12,9 @@ The search works on small grey copies and has two steps:
 The correlation at the end tells how reliable the result is.
 
 A position is a 2x3 matrix that gives, for a point in the reference, the same point in the new
-picture. The size is not changed, because the zoom must be the same for both.
+picture. The zoom must be the same for both: only a difference in size up to 6 % is corrected.
+
+local() does the same for the surroundings of one marked area.
 
 Author: David Libby
 """
@@ -73,7 +75,22 @@ class Aligner:
                 break
         self.score = top
         self.last = best if top >= GOOD else None
-        return None if self.last is None else self._full(self.last)
+        return None if self.last is None else self._full(self._stretch(g, self.last, top))
+
+    def _stretch(self, g, m, score):
+        """Correct a small difference in size and tilt. Returns m itself when that does not fit better.
+
+        A part that is a little higher or a new focus changes the size by about 1 %. The next
+        search does not start from this result, so an error cannot grow from picture to picture.
+        """
+        try:
+            stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 30, 1e-4)
+            new, fine = cv2.findTransformECC(self.ref, g, m.astype(np.float32).copy(), cv2.MOTION_AFFINE, stop, None, 3)
+        except cv2.error:
+            return m
+        size = np.linalg.svd(fine[:, :2], compute_uv=False)
+        # A missing part gives a tiny gain with a wrong size. So the gain must be clear.
+        return fine if new > score + 0.01 and 0.94 < size.min() and size.max() < 1.06 else m
 
     def _refine(self, g, m):
         """Improve the rough position m. Returns (position, correlation). The correlation is 0 without a match."""
@@ -115,9 +132,61 @@ class Aligner:
 
     def _full(self, m):
         """Change a position on the small copies into one for full-size pixels."""
-        s, turn = self.scale, m[:, :2].astype(float)
-        half = np.full(2, (s - 1) / 2)    # the centre of a small pixel is between full-size pixels
-        return np.column_stack([turn, m[:, 2] * s + half - turn @ half])
+        return full_size(m, self.scale)   # the centre of a small pixel is between full-size pixels
+
+
+def local(img, ref, box, seen, own, reach=20):
+    """Line up the surroundings of one area again, after the whole picture is lined up.
+
+    Parts of different height move by different amounts in the picture, like near and far
+    things when you move your head. So one position for the whole picture can be right for
+    the base and wrong for a circuit board on it.
+
+    img, ref  small grey pictures. img is lined up with ref as a whole.
+    box       (x0, y0, x1, y1), the area in pixels of the small pictures.
+    seen      a mask of the same size, 255 where img shows the part.
+    own       True also uses the area itself. False uses only its surroundings, so a missing
+              part does not disturb the search.
+    reach     how far the area can be from its place, in pixels of the small pictures.
+
+    Returns (position, correlation). The position is a 2x3 matrix like that of Aligner, but
+    in small pixels. It is None when there is nothing to search with.
+    """
+    h, w = ref.shape
+    x0, y0, x1, y1 = box
+    edge = max(24, (x1 - x0) // 2, (y1 - y0) // 2)
+    left, top, right, low = max(0, x0 - edge), max(0, y0 - edge), min(w, x1 + edge), min(h, y1 + edge)
+    want, use = ref[top:low, left:right], (seen[top:low, left:right] > 0).astype(np.float32)
+    if not own:
+        use[y0 - top:y1 - top, x0 - left:x1 - left] = 0
+    if cv2.countNonZero(use) < 300 or float(want[use > 0].std()) < 4:
+        return None, 0.0
+    field = cv2.copyMakeBorder(img, reach, reach, reach, reach, cv2.BORDER_REPLICATE)[
+        top:low + 2 * reach, left:right + 2 * reach]
+    fit = cv2.matchTemplate(field, want, cv2.TM_CCOEFF_NORMED, mask=use)
+    fit[~np.isfinite(fit)] = -1
+    _, score, _, (px, py) = cv2.minMaxLoc(fit)
+    m = np.array([[1, 0, px], [0, 1, py]], np.float32)
+    # Then correct a small turn and a small difference in size.
+    usable = np.full(field.shape, 255, np.uint8)
+    if not own:
+        usable[y0 - top + py:y1 - top + py, x0 - left + px:x1 - left + px] = 0
+    try:
+        stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 15, 1e-3)
+        _, fine = cv2.findTransformECC(want, field, m.copy(), cv2.MOTION_AFFINE, stop, usable, 3)
+        mid = np.array([(x0 + x1) / 2 - left, (y0 + y1) / 2 - top])
+        if np.linalg.norm((fine - m)[:, :2] @ mid + (fine - m)[:, 2]) < 3 and np.abs(fine[:, :2] - np.eye(2)).max() < 0.06:
+            m = fine
+    except cv2.error:                     # it did not come to an end: keep the simple shift
+        pass
+    a, start = m[:, :2].astype(float), np.array([left, top], float)
+    return np.column_stack([a, m[:, 2] + start - reach - a @ start]), float(score)
+
+
+def full_size(m, s):
+    """Change a position on copies that are s times smaller into one for full-size pixels."""
+    turn, half = m[:, :2].astype(float), np.full(2, (s - 1) / 2)
+    return np.column_stack([turn, m[:, 2] * s + half - turn @ half])
 
 
 def warp(img, m, border=cv2.BORDER_CONSTANT):

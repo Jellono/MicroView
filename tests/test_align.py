@@ -64,6 +64,14 @@ def test_the_position_is_found(deg, dx, dy, gain):
     assert found is not None and error(found, true) < 1
 
 
+@pytest.mark.parametrize("size", [0.98, 1.02])
+def test_a_small_difference_in_size_is_corrected(size):
+    m = np.array([[size, 0, W / 2 * (1 - size) + 20], [0, size, H / 2 * (1 - size) - 10]])
+    img = cv2.warpAffine(board(), m, (W, H), borderValue=(200, 200, 200))
+    assert error(align.Aligner(board()).find(img), m) < 2      # without the correction: 10 pixels
+    assert result(img)[0] < 0.5
+
+
 def test_a_missing_part_does_not_change_the_position():
     img, true = moved(board(missing=True), 4, 30, 20)
     assert error(align.Aligner(board()).find(img), true) < 1
@@ -85,14 +93,15 @@ def test_a_reference_without_details_has_no_position():
 
 
 # ------------------------------------------------------------ the alarm
+NOT_IN_VIEW = analysis.AreaResult(None, False, "not in view")
 AREA = [{"name": "R5", "box": [420, 240, 510, 290], "limit": 5.0}]
 
 
 @pytest.mark.parametrize("deg, dx, dy", [(0, 0, 0), (0, 22, -9), (3, 10, 5), (-5, -40, 30)])
 def test_a_good_part_gives_no_alarm_and_a_missing_part_does(deg, dx, dy):
-    pct, [(area, alarm)] = result(moved(board(), deg, dx, dy)[0], AREA)
+    pct, [(area, alarm, *_)] = result(moved(board(), deg, dx, dy)[0], AREA)
     assert pct < 0.5 and area < 5 and alarm is False
-    pct, [(area, alarm)] = result(moved(board(missing=True), deg, dx, dy)[0], AREA)
+    pct, [(area, alarm, *_)] = result(moved(board(missing=True), deg, dx, dy)[0], AREA)
     assert pct < 2                                 # the alarm of the full picture does not find it
     assert area > 20 and alarm is True
 
@@ -110,13 +119,43 @@ def test_the_empty_edge_does_not_count():
 def test_an_area_that_is_not_in_view_has_no_result():
     img, _ = moved(board(), 0, -200, 0)
     edge = [{"name": "Edge", "box": [0, 100, 90, 200], "limit": 5.0}]
-    assert result(img, edge)[1] == [(None, None)]
+    assert result(img, edge)[1] == [NOT_IN_VIEW]
 
 
 def test_an_area_at_the_border_and_outside():
     boxes = [[900, 500, 960, 540], [2000, 2000, 2100, 2100]]
     good, outside = result(moved(board())[0], [{"box": b, "limit": 5.0} for b in boxes])[1]
-    assert good[1] is False and outside == (None, None)
+    assert good.alarm is False and outside == NOT_IN_VIEW
+
+
+def higher(img, dx, dy):
+    """The picture of a board that is higher than its base: the middle moves more than the rest."""
+    out = img.copy()
+    out[150:400, 300:660] = img[150 - dy:400 - dy, 300 - dx:660 - dx]
+    return out
+
+
+def test_an_area_on_a_higher_board_is_followed():
+    img = moved(higher(board(), 18, -7))[0]
+    _, [r] = result(img, AREA)
+    assert r.alarm is False and r.pct < 5
+    assert np.abs(r.place[:, :2] @ [465, 265] + r.place[:, 2] - [465 + 18, 265 - 7]).max() < 2
+    _, [r] = result(moved(higher(board(missing=True), 18, -7))[0], AREA)
+    assert r.alarm is True and r.pct > 20
+
+
+def test_hidden_surroundings_are_not_an_alarm():
+    img = moved(board())[0]
+    img[60:260, 80:320] = np.random.default_rng(3).integers(90, 200, (200, 240, 3), dtype=np.uint8)
+    area = [{"name": "A", "box": [150, 120, 250, 190], "limit": 5.0}]        # with other parts around it
+    assert result(img, area)[1] == [analysis.AreaResult(None, False, "not checked")]
+
+
+def test_a_missing_part_on_a_plain_base_is_an_alarm():
+    ref = np.full((H, W, 3), 120, np.uint8)
+    cv2.rectangle(ref, (430, 250), (500, 280), (230, 230, 230), -1)
+    [r] = analysis.check_areas(np.full((H, W, 3), 120, np.uint8), ref, AREA)
+    assert r.alarm is True
 
 
 # ------------------------------------------------------------ the engine
@@ -130,7 +169,7 @@ def test_the_picture_stays_as_it_is_when_the_user_does_not_compare():
     img, true = moved(board(missing=True), 3, 20, 10)
     e, (shown, valid) = engine(img)
     assert shown is img and valid is None
-    assert e.match is True and e.found[0][2] is True
+    assert e.match is True and e.found[0][1].alarm is True
     assert error(e.place, true) < 1                # so the box of the area is drawn on the part
 
 
@@ -145,14 +184,13 @@ def test_a_wrong_part_is_not_compared():
     img = board()[:, ::-1].copy()
     e, (shown, _) = engine(img, "Split")
     assert shown is img and e.match is False and e.diff is None and e.place is None
-    assert e.found == [(AREA[0], None, None)]
+    assert e.found == [(AREA[0], analysis.AreaResult(None, False, "not checked"))]
 
 
 @pytest.mark.parametrize("result, text", [
-    ((None, None, False), "not checked"), ((None, None, True), "not in view"), ((None, None, None), "not in view"),
-    ((3.04, False, True), "3.0 %"), ((23.8, True, True), "23.8 % !")])
+    ((None, False, "not checked"), "not checked"), ((3.04, False), "3.0 %"), ((23.8, True), "23.8 % !")])
 def test_the_text_of_an_area(result, text):
-    assert app.area_text(*result) == text
+    assert app.area_text(analysis.AreaResult(*result)) == text
 
 
 def test_without_line_up_the_old_comparison_is_used():
