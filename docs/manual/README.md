@@ -506,7 +506,7 @@ One small missing part changes less than 1 % of the full picture. So the alarm f
 6. Do these steps again for each part.
 7. Click **Save reference…** to keep the areas for the next time.
 
-A good area has a green box. An area above its limit has a red box and shows **ALARM**. "Not in view" means that more than half of the area is outside the picture. The app writes the result of each area in the notes when you log a result.
+A good area has a green box. An area above its limit has a red box and shows **ALARM**. "Not in view" means that more than half of the area is outside the picture. "Not checked" means that the picture does not fit the reference. The app writes the result of each area in the notes when you log a result.
 
 Test the limits with some good parts before you use them. The parts and the light are always a little different.
 

@@ -899,6 +899,18 @@ def load_image(path):
     return bgr, meta
 
 
+def area_text(pct, alarm, match):
+    """Return the result of an area for the list in the Compare tab.
+
+    pct, alarm  the result of analysis.check_areas(). pct is None when there is no result.
+    match       Engine.match. False means that nothing was compared, so the app cannot say
+                that the area is outside the picture.
+    """
+    if pct is None:
+        return "not checked" if match is False else "not in view"
+    return f"{pct:.1f} %" + (" !" if alarm else "")
+
+
 def load_areas(path, size):
     """Return the areas that save_ref() stored in a reference picture. Anything that is not valid is left out.
 
@@ -4590,7 +4602,7 @@ class App:
         """Show the last result of each area in the list. slow_update() calls this."""
         for i, (a, pct, alarm) in enumerate(self.eng.found):
             if self.area_tree.exists(str(i)):
-                self.area_tree.set(str(i), "now", "not in view" if pct is None else f"{pct:.1f} %" + (" !" if alarm else ""))
+                self.area_tree.set(str(i), "now", area_text(pct, alarm, self.eng.match))
                 self.area_tree.item(str(i), tags=("alarm",) if alarm else ())
 
     def add_area(self):

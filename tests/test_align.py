@@ -148,6 +148,13 @@ def test_a_wrong_part_is_not_compared():
     assert e.found == [(AREA[0], None, None)]
 
 
+@pytest.mark.parametrize("result, text", [
+    ((None, None, False), "not checked"), ((None, None, True), "not in view"), ((None, None, None), "not in view"),
+    ((3.04, False, True), "3.0 %"), ((23.8, True, True), "23.8 % !")])
+def test_the_text_of_an_area(result, text):
+    assert app.area_text(*result) == text
+
+
 def test_without_line_up_the_old_comparison_is_used():
     img, _ = moved(board(), 0, 30, 0)
     e, _ = engine(img, line_up=False)
