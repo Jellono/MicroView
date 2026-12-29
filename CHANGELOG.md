@@ -11,6 +11,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Line up with the reference** (Compare tab): the app moves and turns the picture to fit the reference. The edges that are only in one picture do not count. If there is no reliable match, the app shows a message.
 - **Areas to check** (Compare tab): mark areas on the reference, each with a name and a limit. So the alarm finds one small missing part. The app lines up each area by its own surroundings, because a high part moves more in the picture than its base. The inspection log shows the result of each area.
 - **Save reference…** keeps the reference and its areas in one file.
+- `tools/make_wiki.py` builds the wiki pages from the manual, the README and `CONTRIBUTING.md`.
 
 ### Changed
 

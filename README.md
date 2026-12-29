@@ -211,6 +211,7 @@ Please open an issue to report what works and what does not.
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |
+| `tools/` | `make_wiki.py` builds the wiki pages from the manual |
 | `tests/` | Automated tests |
 
 ## Development
