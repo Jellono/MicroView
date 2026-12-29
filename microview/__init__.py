@@ -7,6 +7,7 @@ The package has these modules:
     calibration  printable calibration grids, written as PDF
     themes       the colour themes
     analysis     edge snap, object count, lens correction, code reader, difference, PDF report
+    align        lines up a picture with the reference picture
     stitch       live stitching: one large picture from a moving part
     controls     the controls inside the camera: exposure, gain, white balance and focus
     single       one window for each settings folder: a second start shows the open window

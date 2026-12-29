@@ -20,10 +20,13 @@ Contents:
 """
 import math
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+from . import align
 
 
 def grey(img):
@@ -374,27 +377,129 @@ def read_code(img):
 
 
 # ------------------------------------------------------------ difference to the reference
-def difference(img, ref, level=30):
+def difference(img, ref, level=30, valid=None, w=320):
     """Compare a part with the reference part.
 
     img, ref  two pictures of one size.
     level     how much the brightness must differ (0 to 255) to count.
+    valid     a mask of the same size, 255 where img shows the part. After the two pictures are
+              lined up, a strip at the edges is only in one of them, and it must not count.
+    w         the width of the mask. A larger one sees smaller parts.
 
     Returns (percent, mask): the part of the picture that differs, in percent, and a small
-    mask (320 pixels wide, 255 where the pictures differ). Small differences from noise and
+    mask (w pixels wide, 255 where the pictures differ). Small differences from noise and
     from a position that is off by a pixel are removed first.
     """
-    w = 320
     h = max(8, round(w * img.shape[0] / img.shape[1]))
-    a, b = (cv2.GaussianBlur(cv2.resize(grey(p), (w, h), interpolation=cv2.INTER_AREA), (5, 5), 0) for p in (img, ref))
+    mask = differs(*small_pair(img, ref, w, h), level)
+    if valid is None:
+        return 100.0 * cv2.countNonZero(mask) / mask.size, mask
+    seen = small_valid(valid, w, h)
+    mask &= seen
+    return 100.0 * cv2.countNonZero(mask) / max(1, cv2.countNonZero(seen)), mask
+
+
+def small_pair(img, ref, w, h):
+    """Return both pictures as small grey copies with little noise."""
+    return [cv2.GaussianBlur(cv2.resize(grey(p), (w, h), interpolation=cv2.INTER_AREA), (5, 5), 0) for p in (img, ref)]
+
+
+def differs(a, b, level=30):
+    """Return a mask: 255 where two small grey pictures differ. Single pixels do not count."""
     mask = (cv2.absdiff(a, b) > level).astype(np.uint8) * 255
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
-    return 100.0 * cv2.countNonZero(mask) / mask.size, mask
+    return cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
 
 
-def highlight(img, ref, level=30):
-    """Return img with the areas that differ from ref marked in red, with a red outline."""
-    _, mask = difference(img, ref, level)
+def small_valid(valid, w, h):
+    """Return the mask "valid" in the size of a difference mask, without the blurred strip at its edge."""
+    seen = (cv2.resize(valid, (w, h), interpolation=cv2.INTER_AREA) == 255).astype(np.uint8) * 255
+    return cv2.erode(seen, np.ones((7, 7), np.uint8), borderType=cv2.BORDER_CONSTANT, borderValue=255)
+
+
+class AreaResult(NamedTuple):
+    """The result of one area.
+
+        pct    how much of the area differs, in percent, or None when there is no result.
+        alarm  True when pct is above the limit.
+        why    the reason when there is no result: "not in view" or "not checked".
+        place  a 2x3 matrix: the place of the area in the picture that is lined up as a whole.
+               None means the same place.
+    """
+    pct: float | None
+    alarm: bool
+    why: str = ""
+    place: np.ndarray | None = None
+
+
+SURE_AREA = 0.45                          # the lowest correlation of the surroundings that counts
+
+
+def check_areas(img, ref, areas, valid=None):
+    """Compare only the marked areas of a part with the reference part.
+
+    areas  a list of dicts with "box" (x0, y0, x1, y1) in pixels of the reference, and "limit",
+           the largest difference in percent that is still good.
+
+    Returns an AreaResult for each area.
+    A small part is a large share of its own area. So this finds a missing part that is too
+    small for the difference of the full picture.
+
+    An area above its limit gets a second look: align.local() lines it up by itself, because a
+    part that is higher than its base is at a different place after a move. The alarm stays
+    only when no place near it fits. When the surroundings do not fit either, for example
+    because a hand is in the picture, the app cannot tell, and the area is "not checked".
+    """
+    if not areas:
+        return []
+    w, h = 640, max(8, round(640 * img.shape[0] / img.shape[1]))
+    a, b = small_pair(img, ref, w, h)
+    mask = differs(a, b)
+    seen = np.full((h, w), 255, np.uint8) if valid is None else small_valid(valid, w, h)
+    sx, sy = w / ref.shape[1], h / ref.shape[0]
+    out = []
+    for area in areas:
+        x0, y0, x1, y1 = area["box"]
+        x0, y0 = max(0, int(x0 * sx)), max(0, int(y0 * sy))
+        x1, y1 = min(w, max(x0 + 1, math.ceil(x1 * sx))), min(h, max(y0 + 1, math.ceil(y1 * sy)))
+
+        def share(mask, seen, x=0, y=0):
+            """Return the percent of the area that differs. x, y is the corner of the masks. None: not in view."""
+            part = np.s_[y0 - y:y1 - y, x0 - x:x1 - x]
+            view = cv2.countNonZero(seen[part])
+            return 100.0 * cv2.countNonZero(mask[part] & seen[part]) / view if view >= (x1 - x0) * (y1 - y0) / 2 else None
+        pct = share(mask, seen) if x1 > x0 and y1 > y0 else None
+        if pct is None:
+            out.append(AreaResult(None, False, "not in view"))
+            continue
+        place, surroundings = None, None
+        if pct > area["limit"]:
+            for own in (False, True):
+                m, score = align.local(a, b, (x0, y0, x1, y1), seen, own)
+                if m is None:
+                    continue
+                if not own:
+                    surroundings = score
+                # Only the pixels around the area are necessary: it keeps the check fast.
+                x, y, right, low = max(0, x0 - 6), max(0, y0 - 6), min(w, x1 + 6), min(h, y1 + 6)
+                cut = np.column_stack([m[:, :2], m[:, :2] @ [x, y] + m[:, 2]])
+                near, sees = (cv2.warpAffine(p, cut, (right - x, low - y), flags=how | cv2.WARP_INVERSE_MAP)
+                              for p, how in ((a, cv2.INTER_LINEAR), (seen, cv2.INTER_NEAREST)))
+                new = share(differs(near, b[y:low, x:right]), sees, x, y)
+                if new is not None and new < pct:
+                    pct, place = new, align.full_size(m, 1 / sx)
+                if pct <= area["limit"]:
+                    break
+        alarm = pct > area["limit"]
+        if alarm and surroundings is not None and surroundings < SURE_AREA:
+            out.append(AreaResult(None, False, "not checked"))
+        else:
+            out.append(AreaResult(pct, alarm, "", place))
+    return out
+
+
+def highlight(img, ref, level=30, valid=None):
+    """Return img with the areas that differ from ref marked in red, with a red outline. valid: see difference()."""
+    _, mask = difference(img, ref, level, valid)
     mask = cv2.resize(mask, img.shape[1::-1], interpolation=cv2.INTER_NEAREST)
     out = img.copy()
     red = np.zeros_like(img)

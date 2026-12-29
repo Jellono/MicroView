@@ -482,15 +482,14 @@ Click **Report as PDF** to get the same report as a PDF file, with six parts on 
 
 <img src="img/tab_compare.png" alt="The Compare tab" width="300" align="right">
 
-Compare a part with a known good part. Keep the zoom, the focus and the position the same for both.
+Compare a part with a known good part. Keep the zoom and the focus the same for both. Put the part in almost the same position.
 
 1. Put the good part under the microscope.
 2. Click **Use current view**. This picture is now the reference.
 3. Put the part to check under the microscope.
-4. Select **Split** or **Blend** and line the part up.
-5. Select **Difference** or **Blink** to make changes stand out.
+4. Select **Highlight**, **Difference** or **Blink** to make changes stand out.
 
-The slider moves the split line, or sets the strength of the blend or the difference. **Load…** uses a saved picture as the reference. **Clear** stops the comparison.
+The slider moves the split line, or sets the strength of the blend or the difference. **Save reference…** saves the reference with its areas in one file. **Load…** brings both back. **Clear** stops the comparison.
 
 <br clear="right">
 
@@ -508,7 +507,31 @@ Select **Highlight** to mark the areas that differ from the reference in red. Th
 
 Below the slider, the app shows how much of the picture differs from the reference, in percent. Type a limit in **Alarm above**. Above the limit, the value turns red and shows **ALARM**. Each result that you log gets the value in its notes.
 
-Line the part up with the reference first. A part that is shifted differs everywhere.
+### Line up with the reference
+
+A part is never in exactly the same position as the reference part. With **Line up with the reference** selected, the app moves and turns the picture until it fits the reference. It does not count the strip at the edge that is only in one of the two pictures.
+
+- The app corrects a small difference in size, up to 6 %. It cannot correct a different zoom.
+- If the app finds no reliable position, it shows a message and does not compare. Move the part nearer to the position of the reference part.
+- While a compare style is on, the picture that you see is the moved one. Select **Off** to see the camera picture. Marks that you made before can then be a little off.
+
+### Check single areas
+
+One small missing part changes less than 1 % of the full picture. So the alarm for the full picture does not find it. Mark an area around each important part. The part is then a large share of its area.
+
+1. Set the reference.
+2. Click **Add area…** The app shows the reference.
+3. Drag a box closely around the part.
+4. Type a name, for example `R5`.
+5. Type the limit in percent. Start with 10 %.
+6. Do these steps again for each part.
+7. Click **Save reference…** to keep the areas for the next time.
+
+A good area has a green box. An area above its limit has a red box and shows **ALARM**. "Not in view" means that more than half of the area is outside the picture. "Not checked" means that the picture, or the surroundings of the area, does not fit the reference.
+
+A part that is higher than its base moves more in the picture, like a near object when you move your head. The app lines up each area by its own surroundings, so the box follows the part. The value for the full picture cannot do this. After a large move it can show an alarm for a good part, so put the part in almost the same position. The app writes the result of each area in the notes when you log a result.
+
+Test the limits with some good parts before you use them. The parts and the light are always a little different.
 
 ---
 

@@ -84,7 +84,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import __version__, analysis, calibration, controls, paths, themes
+from . import __version__, align, analysis, calibration, controls, paths, themes
 from . import help as help_module
 from . import single
 from . import stitch as stitch_module
@@ -508,7 +508,7 @@ def adjust(img, p):
     return img
 
 
-def compare(img, ref, mode, pos):
+def compare(img, ref, mode, pos, valid=None):
     """Return img combined with the reference picture ref, for the Compare tab.
 
     mode  one of COMPARE.
@@ -518,6 +518,8 @@ def compare(img, ref, mode, pos):
           Difference  the strength: the difference is shown 1 to 5 times stronger.
           Highlight   the sensitivity: the areas that differ are marked in red.
           Blink       not used. The two pictures take turns, half a second each.
+    valid  a mask that is 255 where img shows the part, or None for the full picture. After the
+          pictures are lined up, a strip at the edges is empty. It must not show as a difference.
 
     Returns img itself when there is no reference, the mode is "Off", or the two pictures do not
     have the same size. Never changes the inputs.
@@ -532,9 +534,9 @@ def compare(img, ref, mode, pos):
     if mode == "Blend":
         return cv2.addWeighted(ref, pos, img, 1 - pos, 0)
     if mode == "Difference":
-        return cv2.convertScaleAbs(cv2.absdiff(img, ref), alpha=1 + 4 * pos)
+        return cv2.convertScaleAbs(cv2.bitwise_and(*[cv2.absdiff(img, ref)] * 2, mask=valid), alpha=1 + 4 * pos)
     if mode == "Highlight":
-        return analysis.highlight(img, ref, 60 - 50 * pos)
+        return analysis.highlight(img, ref, 60 - 50 * pos, valid)
     return ref if int(time.time() * 2) % 2 else img
 
 
@@ -985,6 +987,30 @@ def load_image(path):
     return bgr, meta
 
 
+def area_text(r, alarm=" !"):
+    """Return an analysis.AreaResult as text. alarm is the text after the value when it is above the limit."""
+    return r.why if r.pct is None else f"{r.pct:.1f} %" + (alarm if r.alarm else "")
+
+
+def load_areas(path, size):
+    """Return the areas that save_ref() stored in a reference picture. Anything that is not valid is left out.
+
+    size  (width, height) of the picture. Each area must be inside it.
+    """
+    out = []
+    try:
+        with Image.open(path) as im:
+            data = json.loads(im.info.get("microscope") or "{}").get("areas", [])
+        for a in data:
+            x0, y0, x1, y1 = (float(v) for v in a["box"])
+            limit = float(a["limit"])
+            if 0 <= x0 < x1 <= size[0] and 0 <= y0 < y1 <= size[1] and 0 <= limit <= 100:
+                out.append({"name": str(a["name"])[:40], "limit": limit, "box": [x0, y0, x1, y1]})
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        log.exception("areas of the reference")
+    return out
+
+
 def merge_settings(cfg, saved, skip=()):
     """Copy saved values into cfg, but only known keys that still have the right type.
 
@@ -1257,12 +1283,22 @@ class Engine(threading.Thread):
         still_adjust  False shows "still" without adjustments. An opened picture already has
                       the adjustments it was saved with.
         cmp_mode, cmp_pos, ref   the Compare tab: mode, slider value and reference picture.
+        line_up       True to move and turn the picture until it fits the reference.
+        areas         the areas of the reference to check one by one, see analysis.check_areas().
+        show_ref      True shows only the reference, while the user marks an area on it.
         overlay       the marks to draw into a recording, from render_overlay().
         version       the UI thread raises it with touch() after it changed an input.
     Outputs. This thread sets them, and the UI thread only reads them:
         oriented   the picture after noise averaging and orientation, before adjustments.
         plain      the picture after adjustments.
         out        the picture to show: plain, combined with the reference when comparing.
+        unmoved    like plain, but never lined up with the reference.
+        diff       how much the picture differs from the reference, in percent, or None.
+        found      a list of (area, analysis.AreaResult) for the areas.
+        match      False when the picture does not fit the reference, so nothing was compared.
+                   None when there is nothing to line up.
+        place      the matrix that gives, for a point in the reference, its place in the picture
+                   that is shown. None when the place is not known.
         out_seq    a counter that goes up with each new "out".
         focus      the focus score of the picture.
         hist       three histograms (blue, green, red) with 64 bars each.
@@ -1287,6 +1323,11 @@ class Engine(threading.Thread):
         self.still = None                 # frozen frame or opened picture
         self.still_adjust = True
         self.cmp_mode, self.cmp_pos, self.ref = "Off", 0.5, None
+        self.line_up, self.areas, self.show_ref = True, [], False
+        self.match, self.place, self.found, self.unmoved = None, None, [], None
+        # For check_reference(): (reference, its Aligner), the position, and the time and the
+        # input version of the last check.
+        self.aligner, self.pos, self.check_t, self.check_v = None, None, 0.0, -1
         self.version = 0
         self.out = self.plain = self.oriented = None
         self.out_seq, self.focus, self.hist = 0, 0.0, None
@@ -1310,6 +1351,43 @@ class Engine(threading.Thread):
         if cache is None or cache[0] != key:
             cache = self.lens_cache = (key, *analysis.lens_maps(img.shape[1::-1], k))
         return cv2.remap(img, cache[1], cache[2], cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+
+    def check_reference(self, img, live):
+        """Compare the picture with the reference. Returns (picture, valid) to show.
+
+        img   the picture after the adjustments.
+        live  True for the live picture. The search for the position then runs only five times a
+              second, which keeps the picture fast. The frames between use the last position.
+
+        The picture is moved to fit the reference only while the user compares (a mode other
+        than "Off"). In normal use the picture stays as it is, and only the alarm uses the
+        position. valid is a mask of the places that both pictures have, or None for all.
+        """
+        ref = self.ref
+        if ref is None or ref.shape != img.shape:
+            self.diff, self.found, self.match, self.place, self.pos = None, [], None, None, None
+            return img, None
+        now, line_up, areas = time.time(), self.line_up, self.areas
+        fresh = self.aligner is None or self.aligner[0] is not ref
+        if fresh:                         # the reference is new
+            self.aligner = (ref, align.Aligner(ref))
+        due = not live or fresh or now - self.check_t > 0.2 or self.version != self.check_v
+        if due:
+            self.check_t, self.check_v = now, self.version
+            self.pos = self.aligner[1].find(img) if line_up else None
+            self.match = self.pos is not None if line_up else None
+            if self.match is False:
+                self.diff, self.found, self.place = None, [(a, analysis.AreaResult(None, False, "not checked")) for a in areas], None
+        if self.match is False:
+            return img, None
+        moved, valid, comparing = img, None, self.cmp_mode != "Off"
+        if self.pos is not None and (due or comparing):
+            moved, valid = align.warp(img, self.pos), align.inside(self.pos, ref.shape)
+        if due:
+            self.diff = analysis.difference(moved, ref, valid=valid)[0]
+            self.found = list(zip(areas, analysis.check_areas(moved, ref, areas, valid)))
+        self.place = self.pos if self.pos is not None and not comparing else np.eye(2, 3)
+        return (moved, valid) if comparing else (img, None)
 
     def touch(self):
         """Tell the engine that an input changed, so it makes the picture again. Called on the UI thread."""
@@ -1362,14 +1440,17 @@ class Engine(threading.Thread):
                     # cannot fake a better focus. The histogram reads every 4th pixel only.
                     img = orient(raw, *self.orient)
                     self.oriented = img
-                    self.plain = adjust(img, p) if still is None or self.still_adjust else img
+                    self.unmoved = adjust(img, p) if still is None or self.still_adjust else img
+                    plain, valid = self.check_reference(self.unmoved, still is None)
+                    self.plain = plain
                     self.focus = focus_score(img)
                     self.hist = [cv2.calcHist([self.plain[::4, ::4]], [c], None, [64], [0, 256]).ravel()
                                  for c in range(3)]
-                    self.out = compare(self.plain, self.ref, self.cmp_mode, self.cmp_pos)
                     ref = self.ref
-                    self.diff = (analysis.difference(self.plain, ref)[0]
-                                 if ref is not None and ref.shape == self.plain.shape else None)
+                    if self.show_ref and ref is not None and ref.shape == plain.shape:
+                        self.out, self.place = ref, np.eye(2, 3)
+                    else:
+                        self.out = compare(plain, ref, self.cmp_mode, self.cmp_pos, valid)
                     self.out_seq += 1
                 self._record()
                 failed = False
@@ -1613,13 +1694,15 @@ class App:
             update_check  ask GitHub for a newer version at each start
             microscope    the camera_id() that "Auto" looks for first, or "", see remember_camera()
             controls      the camera controls that the user set: camera_id() -> {name: [value, automatic]}
+            line_up       move and turn the picture to fit the reference (Compare tab)
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
-                   snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", controls={})
+                   snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
+                   controls={})
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -2085,10 +2168,14 @@ class App:
         """Fill the Compare tab in the frame f: the reference picture, the compare mode and its slider."""
         ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left",
                   text="Compare a part with a known good one. Set the reference, swap the part, "
-                       "line it up in Split or Blend view, then try Difference or Blink.").pack(anchor="w")
-        self.row(f, ("Use current view", self.set_ref), ("Load…", self.load_ref), ("Clear", self.clear_ref))
+                       "then try Highlight, Difference or Blink.").pack(anchor="w")
+        self.row(f, ("Use current view", self.set_ref), ("Clear", self.clear_ref))
+        self.row(f, ("Load…", self.load_ref), ("Save reference…", self.save_ref))
         self.ref_lbl = ttk.Label(f, text="No reference set", style="Dim.TLabel")
         self.ref_lbl.pack(anchor="w", pady=3)
+        self.line_up = tk.BooleanVar(value=self.cfg["line_up"])
+        self.eng.line_up = self.cfg["line_up"]
+        self.check(f, "Line up with the reference", self.line_up, self.sync_line_up)
         self.cmp = tk.StringVar(value="Off")
         self.combo(f, self.cmp, COMPARE, self.sync_cmp, "compare_mode").pack(fill="x", pady=4)
         ttk.Label(f, text="Split position / blend / difference strength").pack(anchor="w")
@@ -2103,8 +2190,19 @@ class App:
         e.pack(side="left")
         self.helper.tip(e, "alarm")
         ttk.Label(af, text=" % difference").pack(side="left")
-        self.diff_lbl = ttk.Label(f, text="", style="Dim.TLabel")
+        self.diff_lbl = ttk.Label(f, text="", style="Dim.TLabel", wraplength=300, justify="left")
         self.diff_lbl.pack(anchor="w", pady=2)
+        self.head(f, "Areas to check")
+        self.row(f, ("Add area…", self.add_area), ("Change area…", self.change_area), ("Remove area", self.remove_area))
+        self.area_tree = ttk.Treeview(f, columns=("name", "limit", "now"), show="headings", height=4, selectmode="browse")
+        for c, t, w in (("name", "Area", 130), ("limit", "Limit", 70), ("now", "Now", 90)):
+            self.area_tree.heading(c, text=t)
+            self.area_tree.column(c, width=w, anchor="w" if c == "name" else "e")
+        self.area_tree.tag_configure("alarm", foreground=DANGER)
+        self.area_tree.bind("<Double-Button-1>", lambda e: self.change_area())
+        self.area_tree.pack(fill="x", pady=2)
+        self.helper.tip(self.area_tree, "areas")
+        self.fill_areas()
 
     # ---- small helpers
     def say(self, text, warn=False, secs=5):
@@ -2492,7 +2590,7 @@ class App:
             """A mark with a tolerance is green or red. Any other mark has its own colour."""
             state = tolerance(a, m)
             return a["color"] if state is None else TOL_OK if state[0] else TOL_OUT
-        return [i for i in items if i[1]] + [(colour(a), primitives(a, m, u)) for a in self.marks]
+        return [i for i in items if i[1]] + self.area_items() + [(colour(a), primitives(a, m, u)) for a in self.marks]
 
     # ---- adjustments
     def set_adj(self, key, val):
@@ -2537,6 +2635,11 @@ class App:
         adjustments it was saved with.
         """
         self.eng.still_adjust = self.review is None or self.adj_opened.get()
+        self.eng.touch()
+
+    def sync_line_up(self):
+        """Send the box "Line up with the reference" to the engine."""
+        self.eng.line_up = self.line_up.get()
         self.eng.touch()
 
     def sync_cmp(self):
@@ -2878,6 +2981,9 @@ class App:
     def cancel(self):
         """Drop the mark that is being drawn and end a one-time mouse job. Finished marks stay."""
         self.draft = self.special = None
+        if self.eng.show_ref:             # the user was marking an area
+            self.eng.show_ref = False
+            self.eng.touch()
         self.mark_dirty()
 
     def escape(self):
@@ -2922,6 +3028,8 @@ class App:
             return
         if self.special == "calibrate":
             tool = "Distance"
+        if self.special == "area":
+            tool = "Rectangle"
         if tool == "Pan":
             return self.pan_start(e)
         if tool == "Note":
@@ -2998,6 +3106,8 @@ class App:
         if self.special == "calibrate":
             self.special = None
             return self.finish_cal(math.dist(*d["pts"]))
+        if self.special == "area":
+            return self.finish_new_area(*d["pts"])
         if d["type"] == "Arrow":
             d["text"] = simpledialog.askstring("Arrow", "Label (optional):", parent=self.root) or ""
         self.add_mark(d)
@@ -3199,6 +3309,10 @@ class App:
         d, limit = self.eng.diff, self.alarm_limit()
         if d is not None:
             out.append(f"Difference to reference: {d:.1f} %" + (" (ALARM)" if limit is not None and d > limit else ""))
+        elif self.eng.match is False:
+            out.append("The picture does not fit the reference, so it was not compared")
+        for a, r in self.eng.found if self.eng.match is not False else ():
+            out.append(f"Area {a['name']}: {area_text(r, ' (ALARM)')}")
         return ". ".join(out)
 
     def report_pdf(self):
@@ -4097,6 +4211,8 @@ class App:
         self.eng.lens = float(c["lens"])
         self.snap_var.set(c["snap"])
         self.alarm.set(f"{c['alarm']:g}")
+        self.line_up.set(c["line_up"])
+        self.sync_line_up()
         self.unit.set(c["unit"] if c["unit"] in UNITS else "mm")
         self.cal_box.config(values=["", *c["cals"]])
         self.cal.set(c["cal"] if c["cal"] in c["cals"] else "")
@@ -4581,8 +4697,12 @@ class App:
     # ---- compare
     def set_ref(self):
         """Use the picture in view (with its adjustments) as the reference. Starts Split mode when comparing is off."""
-        if self.eng.plain is not None:
-            self.eng.ref = self.eng.plain
+        if self.eng.unmoved is not None:
+            if self.eng.areas and not messagebox.askyesno(
+                    "New reference", "Keep the marked areas?\n\nKeep them only when the new reference part is in "
+                    "the same position as the old one.", parent=self.root):
+                self.set_areas([])
+            self.eng.ref = self.eng.unmoved
             self.ref_lbl.config(text="Reference: captured " + datetime.now().strftime("%H:%M:%S"))
             if self.cmp.get() == "Off":
                 self.cmp.set("Split")
@@ -4594,9 +4714,11 @@ class App:
         if not p:
             return
         try:
-            self.eng.ref = load_image(p)[0]
+            ref = load_image(p)[0]
         except Exception as e:
             return self.say(f"Can't open that picture: {e}", True)
+        self.eng.ref = ref
+        self.set_areas(load_areas(p, ref.shape[1::-1]))
         self.ref_lbl.config(text=f"Reference: {Path(p).name}")
         self.sync_cmp()
 
@@ -4605,7 +4727,117 @@ class App:
         self.cmp.set("Off")
         self.eng.ref = None
         self.ref_lbl.config(text="No reference set")
+        self.set_areas([])
         self.sync_cmp()
+
+    def save_ref(self):
+        """Save the reference as a picture. Its areas are stored inside the file, see load_areas()."""
+        if self.eng.ref is None:
+            return self.say("Set a reference first", True)
+        p = filedialog.asksaveasfilename(parent=self.root, initialdir=self.cfg["folder"], defaultextension=".png",
+                                         filetypes=[("PNG picture", "*.png")], title="Save the reference")
+        if not p:
+            return
+        p = Path(p).with_suffix(".png")
+        try:
+            save_image(p, self.eng.ref, {"mm_per_px": self.mmpp(), "areas": self.eng.areas})
+        except OSError as e:
+            return self.say(f"Could not save the reference: {e}", True, 10)
+        self.ref_lbl.config(text=f"Reference: {p.name}")
+        self.say(f"Reference saved with {len(self.eng.areas)} area(s)")
+
+    # ---- the areas of the reference
+    # Each area is a dict with "name", "limit" (percent) and "box" (x0, y0, x1, y1 in pixels of
+    # the reference). The engine gets a new list for each change, never a changed one.
+    def set_areas(self, areas):
+        """Use a new list of areas."""
+        self.eng.areas = areas
+        self.eng.touch()
+        self.fill_areas()
+
+    def fill_areas(self):
+        """Show the areas in the list of the Compare tab. show_areas() adds the values."""
+        self.area_tree.delete(*self.area_tree.get_children())
+        for i, a in enumerate(self.eng.areas):
+            self.area_tree.insert("", "end", iid=str(i), values=(a["name"], f"{a['limit']:g} %", ""))
+
+    def show_areas(self):
+        """Show the last result of each area in the list. slow_update() calls this."""
+        for i, (_, r) in enumerate(self.eng.found):
+            if self.area_tree.exists(str(i)):
+                self.area_tree.set(str(i), "now", area_text(r))
+                self.area_tree.item(str(i), tags=("alarm",) if r.alarm else ())
+
+    def add_area(self):
+        """Show the reference and let the user drag a box on it. finish_new_area() does the rest."""
+        ref = self.eng.ref
+        if ref is None:
+            return self.say("Set a reference first", True)
+        if self.eng.plain is None or ref.shape != self.eng.plain.shape:
+            return self.say("The reference has a different size or rotation from this picture", True)
+        self.cancel()
+        self.special, self.eng.show_ref = "area", True
+        self.eng.touch()
+        self.say("This is the reference. Drag a box around the part to check. Press Esc to stop", secs=60)
+
+    def finish_new_area(self, p, q):
+        """The user dragged a box from p to q on the reference: ask for its name and limit."""
+        h, w = self.eng.ref.shape[:2]
+        x0, x1 = sorted(min(max(v, 0), w) for v in (p[0], q[0]))
+        y0, y1 = sorted(min(max(v, 0), h) for v in (p[1], q[1]))
+        self.msg_until = 0
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return self.say("This box is too small. Drag a larger one", True)
+        a = self.ask_area({"name": f"Area {len(self.eng.areas) + 1}", "limit": 10.0, "box": [x0, y0, x1, y1]})
+        self.cancel()
+        if a:
+            self.set_areas([*self.eng.areas, a])
+            self.say("Area added. Click Save reference… to keep it with the reference")
+
+    def ask_area(self, a):
+        """Ask for the name and the limit of the area a. Returns a new area, or None when the user cancelled."""
+        name = simpledialog.askstring("Area", "Name of the area, for example R5:", initialvalue=a["name"], parent=self.root)
+        if not name or not name.strip():
+            return None
+        limit = simpledialog.askfloat("Area", "Alarm above this difference, in percent of the area:",
+                                      initialvalue=a["limit"], minvalue=0, maxvalue=100, parent=self.root)
+        return None if limit is None else {**a, "name": name.strip()[:40], "limit": limit}
+
+    def picked_area(self):
+        """Return the number of the area that is selected in the list, or None with a message."""
+        s = self.area_tree.selection()
+        if not s:
+            self.say("Select an area in the list first", True)
+        return int(s[0]) if s else None
+
+    def change_area(self):
+        """Change the name and the limit of the selected area."""
+        i = self.picked_area()
+        a = self.ask_area(self.eng.areas[i]) if i is not None else None
+        if a:
+            self.set_areas([*self.eng.areas[:i], a, *self.eng.areas[i + 1:]])
+
+    def remove_area(self):
+        """Remove the selected area."""
+        i = self.picked_area()
+        if i is not None:
+            self.set_areas([*self.eng.areas[:i], *self.eng.areas[i + 1:]])
+
+    def area_items(self):
+        """Return the areas as [(colour, shapes)] for mark_items(): green for good, red for an alarm."""
+        place, out = self.eng.place, []
+        if place is None:
+            return out
+        for a, r in self.eng.found:
+            x0, y0, x1, y1 = a["box"]
+            # First the own place of the area, then the place of the whole picture.
+            own = np.eye(2, 3) if r.place is None else r.place
+            pts = [tuple(map(float, place[:, :2] @ (own[:, :2] @ q + own[:, 2]) + place[:, 2])) for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+            label = f"{a['name']}  {area_text(r, '  ALARM')}"
+            top = min(pts, key=lambda q: q[1])
+            out.append((GUIDE_COLOUR if r.pct is None else TOL_OUT if r.alarm else TOL_OK,
+                        [("line", [*pts, pts[0]]), ("text", ((pts[0][0] + pts[1][0]) / 2, top[1]), label)]))
+        return out
 
     # ---- window
     def fullscreen(self):
@@ -4741,8 +4973,14 @@ class App:
                 self.say(problem, True, secs=12)
         d, limit = e.diff, self.alarm_limit()
         over = d is not None and limit is not None and d > limit
-        self.diff_lbl.config(text="" if d is None else f"Difference to the reference: {d:.1f} %" + ("   ALARM" if over else ""),
-                             foreground=DANGER if over else DIM)
+        bad = [a["name"] for a, r in e.found if r.alarm]
+        text = "" if d is None else f"Difference to the reference: {d:.1f} %" + ("   ALARM" if over else "")
+        if e.match is False:
+            text = "This picture does not fit the reference, so it is not compared. Move the part nearer to the " \
+                   "position of the reference part."
+        self.diff_lbl.config(text=text + (f"\nALARM in: {', '.join(bad)}" if bad else ""),
+                             foreground=DANGER if over or bad else WARN if e.match is False else DIM)
+        self.show_areas()
         if self.eng.writer is not None:
             t = int(time.time() - self.eng.rec_t0)
             self.rec_btn.config(text=f"Stop {t // 60}:{t % 60:02d}")
@@ -4786,7 +5024,7 @@ class App:
         """
         self.cfg.update(unit=self.unit.get(), cal=self.cal.get(), fmt=self.fmt.get(), burn=self.burn_var.get(),
                         clean=self.clean_var.get(), color=self.color.get(), snap=self.snap_var.get(),
-                        alarm=self.alarm_limit() or self.cfg["alarm"], lens=self.eng.lens,
+                        line_up=self.line_up.get(), alarm=self.alarm_limit() or self.cfg["alarm"], lens=self.eng.lens,
                         show={k: v.get() for k, v in self.show.items()})
 
     def close(self):
