@@ -446,11 +446,12 @@ The microscope sees only a few millimetres. Stitching joins many views into one 
 
 1. Put one end of the part below the lens and focus.
 2. Click **Start stitching**.
-3. Slide the part slowly. Do not turn it, and do not lift it.
-4. Look at the map in the top right corner of the picture. It shows the area you have so far, and a frame for the current view.
-5. Cover the full area that you want. You can go left, right, up and down in any order.
-6. Click **Finish stitching**.
-7. Press <kbd>S</kbd> to save the large picture.
+3. Slide the part slowly, or move the microscope slowly across the part.
+4. Read the hint above the picture. It tells you what to do now.
+5. Look at the map in the top right corner of the picture. It shows the area you have so far, and a frame for the current view.
+6. Cover the full area that you want. You can go left, right, up and down in any order.
+7. Click **Finish stitching**.
+8. Press <kbd>S</kbd> to save the large picture.
 
 ![Stitching in progress, with the map in the corner](img/stitching.jpg)
 
@@ -460,11 +461,30 @@ The large picture keeps the calibration of the live picture. So you can measure 
 
 The two pictures above show a drawn test board, not a real part.
 
-- If the frame on the map turns red, the app has lost the position. Slide the part back until the frame is in the accent colour again.
+A piece goes into the large picture only when it is sharp and when its details fit the stitched picture surely. If not, the app leaves a hole and tells you why. A hole is better than a piece in a wrong place: move back and fill it.
+
+| Hint | Meaning | What to do |
+|---|---|---|
+| **Good. Move on.** | The position is known, or a piece went in | Slide the part to the next area |
+| **Too fast. Slow down.** | The part moves too fast for a sharp piece | Slide more slowly |
+| **Wait for focus.** | The picture is not sharp yet. A microscope with autofocus needs a moment after each move | Hold the part still until the hint changes |
+| **No sure match. Move back a little.** | The details of the view do not fit the stitched picture | Move back until the view overlaps the map |
+| **Turned too far. Turn back.** | The view is turned by more than 25 degrees | Turn the microscope or the part back |
+| **Height changed. Go back to it.** | The microscope is much higher or lower than at the start, so the picture is more than 30 % larger or smaller | Go back to the first height |
+| **Position lost. Move back to the map.** | The app does not know where the view is | Slide the part back to any area that is on the map |
+
+- The hint and the frame on the map have one colour. The colours come from the theme.
 - Move slowly: about one quarter of the view each second is a good speed.
+- With an autofocus microscope, the best way is: move, stop, move, stop.
+- You can hold the microscope in the hand. The app finds the place, the angle and the size of each view, and turns and sizes the piece to fit. It corrects a turn of up to 25 degrees and a change of size of up to 30 %.
+- The large picture has the scale of the first view. For a measurement on it, hold the microscope at the height of the first view, or use a stand.
+- After a long time without a better focus, the app takes a soft piece too. It never puts a soft piece on top of sharp content.
+- To repair a soft area, slide the part slowly across it again. The app replaces content only when the new picture is sharper.
+- A pattern that repeats exactly, such as a fine grid, gives no sure match.
+- The app makes the brightness of each new piece equal to the stitched picture, so a change of the camera exposure does not show.
 - A surface without detail, such as clean glass or plain paper, cannot be stitched.
 - Areas that the microscope did not see stay black.
-- The largest stitched picture is 64 megapixels. At that size the app finishes by itself.
+- The largest stitched picture is 120 megapixels, with the empty area around it. Before that size the hint **Almost full. Finish soon.** shows. At that size the app finishes by itself, and the message says so.
 
 ---
 

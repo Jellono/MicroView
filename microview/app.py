@@ -1089,6 +1089,29 @@ def safe_name(s):
 
 
 # ------------------------------------------------------------ worker threads
+# The hints of live stitching: state of the Stitcher -> (level, the short hint above the
+# picture, the sentence for the status line). The level gives the colour: "go" all is good,
+# "wait" the user must wait or slow down, "stop" the position is lost.
+STITCH_HINT_SECS = 0.7            # a hint stays at least this long, so the user can read it
+# The hint when the picture has used most of its largest size and the position is known.
+STITCH_ALMOST_FULL = ("wait", "Almost full. Finish soon.",
+                      "The picture is almost at its largest size. Click Finish stitching soon.")
+STITCH_HINTS = {
+    stitch_module.OK: ("go", "Good. Move on.", "Slide the part slowly."),
+    stitch_module.ADDED: ("go", "Good. Move on.", "Slide the part slowly."),
+    stitch_module.TOO_FAST: ("wait", "Too fast. Slow down.", "The part moves too fast. Slide it more slowly."),
+    stitch_module.FOCUS: ("wait", "Wait for focus.", "The picture is not sharp yet. Hold the part still."),
+    stitch_module.UNSURE: ("wait", "No sure match. Move back a little.",
+                           "The new piece does not fit surely. Move back until the view overlaps the map."),
+    stitch_module.TURNED: ("wait", "Turned too far. Turn back.",
+                           "The view is turned by more than 25 degrees. Turn it back."),
+    stitch_module.HEIGHT: ("wait", "Height changed. Go back to it.",
+                           "The microscope is much higher or lower than at the start. Go back to the first height."),
+    stitch_module.LOST: ("stop", "Position lost. Move back to the map.",
+                         "Position lost. Move the part back to an area that is on the map."),
+}
+
+
 class Camera(threading.Thread):
     """Owns the capture device; reconnects by itself after unplugging or a mode change.
 
@@ -3914,8 +3937,11 @@ class App:
         if len(frames) >= 40:
             self.toggle_stack()
 
-    def toggle_stitch(self):
+    def toggle_stitch(self, full=False):
         """Start live stitching, or finish it and show the large picture.
+
+        full  True when stitching finishes by itself because the picture has its largest
+              size. The message then says so, or the user thinks that stitching failed.
 
         Start: self.stitch holds the Stitcher, the last frame it got and the small map for
         the corner of the canvas. step_stitch() then gives it each new camera frame while
@@ -3942,7 +3968,9 @@ class App:
         def done(img):
             """UI thread: show the large picture, with the scale that was in use at the finish."""
             self.show_still(img, mmpp, "Stitched picture (not saved yet)")
-            self.say(f"Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.", secs=10)
+            why = "The picture reached its largest size, so stitching finished. " if full else ""
+            self.say(f"{why}Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.",
+                     full, secs=30 if full else 10)
         self.background(lambda: adjust(st.result(), adj), done)
 
     def step_stitch(self):
@@ -3966,38 +3994,53 @@ class App:
             self.mark_dirty()
             return self.say("Stitching cancelled: the picture size changed", True)
         if state == stitch_module.FULL:
-            self.say("The stitched picture has reached its largest size", True)
-            return self.toggle_stitch()
+            return self.toggle_stitch(full=True)
         if state == stitch_module.ADDED or s["map"] is None:
             small, view = st.preview()
             s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
         else:
             view = st.preview_view()
-        s["view"], s["lost"] = view, state == stitch_module.LOST
+        s["view"] = view
+        # The hint. A state can last for one frame only, and a hint that changes each frame
+        # cannot be read. So a hint stays for STITCH_HINT_SECS, except when a piece goes in:
+        # the user must see that at once.
+        now = time.time()
+        if state == stitch_module.ADDED or state != s.get("state") and now - s.get("since", 0) >= STITCH_HINT_SECS:
+            s["state"], s["since"] = state, now
+        level, short, text = STITCH_HINTS.get(s["state"], STITCH_HINTS[stitch_module.OK])
+        if level == "go" and st.nearly_full():
+            level, short, text = STITCH_ALMOST_FULL
+        s["hint"] = level, short
         w, h = st.extent()
-        if state == stitch_module.LOST:
-            self.say("Stitching: position lost. Move the part back to the red frame on the map.", True, secs=2)
-        else:
-            self.say(f"Stitching: {st.pieces} pieces, {w} x {h} pixels. Slide the part slowly.", secs=2)
+        self.say(f"Stitching: {st.pieces} pieces, {w} x {h} pixels. {text}", level != "go", secs=2)
         self.dirty = True
 
     def draw_stitch_map(self):
         """Draw the small map of the mosaic in the top right corner of the canvas. render() calls this.
 
-        The map shows what is stitched so far. The frame on it is the current view: in the
-        accent colour when the position is known, red when it is lost. The items have the
-        tag "ov", so render() removes them with the marks.
+        The map shows what is stitched so far. The frame on it is the current view. Above the
+        picture is the hint: what the user must do now. The hint and the frame have one
+        colour: the colour of the main action when all is good, the warning colour when the
+        user must wait or slow down, and the danger colour when the position is lost.
+        The items have the tag "ov", so render() removes them with the marks.
         """
         s = self.stitch
         if not s or s["map"] is None:
             return
+        level, short = s.get("hint", ("go", ""))
+        colour, ink = {"go": (GO, GO_TEXT), "wait": (WARN, STAGE), "stop": (DANGER, DANGER_TEXT)}[level]
+        if short:
+            mid = self.cv.winfo_width() // 2
+            label = self.cv.create_text(mid, 30, text=short, fill=ink, font=("Segoe UI Semibold", 16), tags="ov")
+            x0, y0, x1, y1 = self.cv.bbox(label)
+            self.cv.tag_lower(self.cv.create_rectangle(x0 - 16, y0 - 7, x1 + 16, y1 + 7, fill=colour, outline=EDGE,
+                                                       tags="ov"), label)
         mw, mh = s["map"].width(), s["map"].height()
         x, y = self.cv.winfo_width() - mw - 12, 12
         self.cv.create_rectangle(x - 3, y - 3, x + mw + 3, y + mh + 3, fill=STAGE, outline=EDGE, tags="ov")
         self.cv.create_image(x, y, image=s["map"], anchor="nw", tags="ov")
         x0, y0, x1, y1 = (max(0, min(lim, v)) for v, lim in zip(s["view"], (mw, mh, mw, mh)))
-        self.cv.create_rectangle(x + x0, y + y0, x + x1, y + y1, width=2, tags="ov",
-                                 outline=DANGER if s.get("lost") else ACC)
+        self.cv.create_rectangle(x + x0, y + y0, x + x1, y + y1, width=2, tags="ov", outline=colour)
 
     # ---- folder, gallery, inspections
     def pick_folder(self):
