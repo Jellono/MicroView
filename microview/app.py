@@ -89,6 +89,7 @@ from . import help as help_module
 from . import single
 from . import stitch as stitch_module
 from . import update as update_module
+from . import websearch
 from .help import Help
 from .stitch import Stitcher
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
@@ -112,7 +113,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope", "controls", "camera_names", "control_test")
+              "microscope", "controls", "camera_names", "control_test", "search_engine")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1829,6 +1830,7 @@ class App:
             camera_names  the names that the user gave to cameras: camera_id() -> {"name": ..., "usb": the USB name}.
                           "device" always holds the USB name, so a new name does not change the camera in use.
             line_up       move and turn the picture to fit the reference (Compare tab)
+            search_engine the web page that "Search the web" opens, a key of websearch.ENGINES
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
@@ -1836,7 +1838,7 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={}, camera_names={}, control_test={})
+                   controls={}, camera_names={}, control_test={}, search_engine=websearch.DEFAULT)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -2279,13 +2281,20 @@ class App:
         self.stitch_btn.pack(fill="x", pady=3)
 
     def tab_inspect(self, f):
-        """Fill the Inspect tab in the frame f: part name, notes, the three result buttons and the report."""
+        """Fill the Inspect tab in the frame f: part name, web search, notes, the three result buttons and the report."""
         self.head(f, "Part")
         self.part = tk.StringVar()
         e = ttk.Entry(f, textvariable=self.part)
         e.pack(fill="x")
         self.helper.tip(e, "part")
         self.row(f, ("Read code from picture", self.read_code))
+        self.head(f, "Web search")
+        wf = ttk.Frame(f)
+        wf.pack(fill="x")
+        self.engine = tk.StringVar(value=websearch.engine(self.cfg["search_engine"]))
+        self.combo(wf, self.engine, list(websearch.ENGINES), lambda: self.cfg.update(search_engine=self.engine.get()),
+                   "search_engine", width=9).pack(side="left", padx=(0, 4))
+        self.button(wf, "Search the web", self.web_search).pack(side="left", fill="x", expand=True)
         self.head(f, "Notes")
         self.note = tk.Text(f, height=5, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                             font=("Segoe UI", 9))
@@ -3545,6 +3554,30 @@ class App:
         self.root.clipboard_append("\n".join(rows))
         self.say(f"Copied {len(rows)} value(s)")
 
+    def web_search(self):
+        """Copy the picture to the clipboard and open the page of the chosen search engine.
+
+        The picture is the one in view, with the image adjustments and without marks: a mark
+        would change what the search finds. The app sends nothing. The user pastes the picture
+        on the page, and the status line tells how. When the copy fails, background() shows
+        why, and the page does not open.
+        """
+        img = self.eng.out
+        if img is None or (self.eng.still is None and not self.cam.connected):
+            return self.say("No picture to search for", True)
+        name = websearch.engine(self.engine.get())
+        page, hint = websearch.ENGINES[name]
+        window = self.root.winfo_id()     # asked here: only the UI thread can use widgets
+
+        def copied(_):
+            """UI thread, after the copy: open the page and tell the user what to do there."""
+            try:
+                paths.open_path(page)
+            except OSError as e:
+                return self.say(f"The picture is copied, but {name} did not open: {e}", True, 10)
+            self.say(f"Picture copied. On the {name} page: {hint}", secs=30)
+        self.background(lambda: websearch.copy(websearch.small(img), window), copied)
+
     def finish_cal(self, px):
         """Finish a calibration: ask for the real length of the line the user dragged.
 
@@ -4641,7 +4674,8 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names", "control_test")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names",
+                                         "control_test", "search_engine")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()

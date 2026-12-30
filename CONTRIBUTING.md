@@ -58,6 +58,7 @@ python -m microview
 | `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
 | `microview/lineup.py` | The final line-up of stitching: moves all pieces together until they fit best |
 | `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
+| `microview/websearch.py` | The web search: the list of search engines, and the copy of a picture to the clipboard |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/` | The user manual, the guide that F1 opens, and their pictures |
