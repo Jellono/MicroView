@@ -353,6 +353,25 @@ Click **Snapshot** on the toolbar, or press <kbd>S</kbd>. The app saves the pict
 - **Also save a copy without marks** saves a second picture with `_clean` in its name.
 - **Snapshot in 3 s** gives you three seconds to let go of the microscope.
 
+### Snapshot at a change
+
+The app can take a snapshot by itself when enough of the picture changes. Use it to photograph many parts, one after the other.
+
+1. Take all parts away from the lens. The app does not save this empty view again.
+2. Type the change in percent, for example 5.
+3. Click **Start watching**.
+4. Put a part below the lens and take your hand away. The app waits until the picture is still for one second, and saves it.
+5. Take the part away and put the next one below the lens.
+6. Click the button again to stop.
+
+While the app watches, the button shows the change now and the number of snapshots. Use this to find a good number: it must be lower than the change that a part makes. You can change the number at any time.
+
+- The app compares the picture with the last snapshot. So a slow change adds up, and gives a snapshot when it is large enough.
+- A picture that moves all the time gives a snapshot every five seconds.
+- A large change of the light also counts as a change.
+- The app does not watch while the picture is frozen, or during a focus stack or stitching.
+- The pictures go into your captures folder. While a project is open, they go into the project.
+
 ### Video
 
 Click **Record** on the toolbar, or press <kbd>V</kbd>. Click again to stop and save.
