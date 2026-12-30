@@ -480,7 +480,7 @@ A piece goes into the large picture only when it is sharp and when its details f
 - You can hold the microscope in the hand. The app finds the place, the angle and the size of each view, and turns and sizes the piece to fit. It corrects a turn of up to 25 degrees and a change of size of up to 30 %.
 - The large picture has the scale of the first view. For a measurement on it, hold the microscope at the height of the first view, or use a stand.
 - After a long time without a better focus, the app takes a soft piece too. It never puts a soft piece on top of sharp content.
-- To repair a soft area, slide the part slowly across it again. The app replaces content only when the new picture is sharper.
+- To repair a soft area, move the view back to it and hold it still until the picture is sharp. The app replaces each part of the area where the new picture is sharper. It never replaces sharp content with a softer picture.
 - A pattern that repeats exactly, such as a fine grid, gives no sure match.
 - The app makes the brightness of each new piece equal to the stitched picture, so a change of the camera exposure does not show.
 - A surface without detail, such as clean glass or plain paper, cannot be stitched.
