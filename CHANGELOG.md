@@ -5,6 +5,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-30
+
 ### Added
 
 - **Search the web**: a new button in the Inspect tab helps you find out what you see. It copies the picture and opens a search page in your browser, where you paste the picture. Select Google, Bing or TinEye in the list. Google is the default. The app itself sends no picture.
@@ -14,11 +16,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Finish stitching** fits all pieces together before it shows the large picture. Before, small errors added up when you went around an area and came back, and a word could be in the picture two times. It also corrects a small tilt of the microscope. This takes some seconds. The text above the picture shows how far it is, and the button is locked until the large picture shows.
 - **Stitching** shows the areas that are not stitched yet. On the map they have stripes, and a dashed line moves along each edge. Before, they were black, as a dark part of the object is. The map is also larger.
 - **Stitching** replaces soft content with a sharper view more often. Hold the view on an area that is a little soft: when the focus is better now, the app replaces each part that is sharper. Before, the whole view had to be much sharper.
-- **Stitching** finds the position again on any stitched area. Before, you had to move the part back to the last piece exactly, and stitching looked as if it had stopped.
+- **Stitching** finds the position again from any view that overlaps the stitched picture, also after a long time. Before, you had to move the part back to the last piece exactly, and stitching looked as if it had stopped.
 - **Stitching** puts a piece into the large picture only when its fine details fit the stitched picture surely. Before, a piece could go to a wrong place after a fast move. Now the app leaves a hole, and you move back to fill it.
 - **Stitching** waits for the focus. A microscope with autofocus gives soft pictures for a moment after each move. The app does not use them.
 - **Stitching** works with a microscope in the hand. It finds the place, the angle and the size of each view, and turns and sizes the piece to fit. It corrects a turn of up to 25 degrees, and a change of height that makes the picture up to 30 % larger or smaller.
-- **Stitching** finds the position again from any view that overlaps the stitched picture, also after a long time.
 - **Stitching** makes larger pictures: 120 megapixels, before 64. The hint **Almost full. Finish soon.** shows before the limit. When the app finishes at the limit, the message says why.
 - **Stitching** shows a hint above the picture: **Good. Move on.**, **Too fast. Slow down.**, **Wait for focus.**, **No sure match. Move back a little.**, **Turned too far. Turn back.**, **Height changed. Go back to it.** or **Position lost. Move back to the map.** The frame on the map has the colour of the hint.
 - **Stitching** does not put a soft picture on top of a sharp area. A slow second pass repairs a soft area.
