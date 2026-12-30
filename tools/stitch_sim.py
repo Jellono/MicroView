@@ -28,6 +28,11 @@ What a line of the report says:
     error   how far a piece is from its true place, in pixels: the median and the largest
     sharp   the sharpness of the stitched picture, as a part of the sharpness of the object
     differ  how much a pixel of the stitched picture differs from the object, in grey steps of 255
+    fit     how far two pieces that overlap are off against each other, in pixels: the worst
+            two, in the live picture and after the line-up at the end (Stitcher.finish). A
+            large value means that something is in the picture two times
+    place   how far the worst piece is from its true place, before and after the line-up. A
+            large value means that a measurement over a long distance is wrong
     lost    the part of the frames in which the position was lost
     ms      the time for one frame: the mean, and the value that 9 of 10 frames stay below
 
@@ -58,7 +63,8 @@ REST = 22                      # and rests so many frames at each point of the p
 
 # The true state of one frame. (x, y) is the top left corner of the view on the object when
 # it is not turned. The view turns and changes its size around its middle.
-Truth = namedtuple("Truth", "x y turn zoom blur gain moving")
+# "tilt" is how much larger one side of the picture is, in x and in y: 0.02 is 2 % for a frame width.
+Truth = namedtuple("Truth", "x y turn zoom blur gain moving tilt", defaults=((0.0, 0.0),))
 
 # A hand: how strong each effect is.
 #   shake   pixels, the usual jump from frame to frame
@@ -67,9 +73,13 @@ Truth = namedtuple("Truth", "x y turn zoom blur gain moving")
 #   soft    how soft the picture is just after a move: the width of the blur in pixels
 #   settle  the number of frames until the autofocus is sharp again
 #   noise   the error of a pixel, in grey steps
-Hand = namedtuple("Hand", "shake turn zoom soft settle noise")
+#   tilt    the largest tilt: see Truth
+Hand = namedtuple("Hand", "shake turn zoom soft settle noise tilt", defaults=(0.0,))
 
-# The path of all cases: three rows over the object, like a user who scans an area.
+# The path of the case "loop": around an area and back to its start, so the two ends must fit.
+LOOP = [(150, 150), (1500, 150), (1500, 900), (150, 900), (150, 250)]
+
+# The path of all other cases: three rows over the object, like a user who scans an area.
 ROWS = [(150, 150), (1700, 150), (1700, 600), (150, 600), (150, 1050), (1700, 1050)]
 
 CASES = {
@@ -78,6 +88,7 @@ CASES = {
     "hand": (Hand(2.5, 7.0, 0.06, 2.5, 10, 3.0), "A normal hand: turns of 7 degrees, 6 % change of height"),
     "rough": (Hand(5.0, 15.0, 0.12, 3.5, 14, 4.0), "A rough hand: turns of 15 degrees, 12 % change of height"),
     "focus": (Hand(1.0, 2.0, 0.02, 5.0, 30, 2.0), "A slow autofocus: soft for 30 frames after each move"),
+    "loop": (Hand(2.5, 7.0, 0.06, 2.5, 10, 3.0, 0.03), "A normal hand with a tilt of 3 %, around an area and back to its start"),
 }
 
 
@@ -141,6 +152,8 @@ def path(points, hand, seed=0, speed=SPEED, rest=REST):
     n = len(place)
     turn = wander(rng, n, hand.turn, 0.004)
     zoom = wander(rng, n, hand.zoom, 0.004)
+    # The tilt comes after the other values, so a hand without tilt gives the same run as before.
+    tilt = np.stack([wander(rng, n, hand.tilt, 0.004) for _ in range(2)], 1) if hand.tilt else np.zeros((n, 2))
     truth, since = [], hand.settle
     for i, ((px, py), move) in enumerate(zip(place, moving)):
         since = 0 if move else since + 1
@@ -149,16 +162,30 @@ def path(points, hand, seed=0, speed=SPEED, rest=REST):
         jump = rng.normal(0, hand.shake, 2) * (1.0 if move else 0.35) if i else (0.0, 0.0)
         gain = 1.0 + (rng.normal(0, 0.01) if hand.noise else 0.0)
         truth.append(Truth(px + float(jump[0]), py + float(jump[1]), float(turn[i]), 1.0 + float(zoom[i]),
-                           blur, gain, move))
+                           blur, gain, move, (float(tilt[i, 0]), float(tilt[i, 1]))))
     return truth
+
+
+def view(t):
+    """Return the 3x3 matrix that takes a point of the object to the camera frame for the true state "t"."""
+    w, h = SIZE
+    m = np.eye(3)
+    m[:2] = cv2.getRotationMatrix2D((t.x + w / 2, t.y + h / 2), t.turn, t.zoom)
+    m[:2, 2] -= (t.x, t.y)
+    if any(t.tilt):
+        middle = np.array([[1, 0, w / 2], [0, 1, h / 2], [0, 0, 1.0]])
+        lean = np.array([[1, 0, 0], [0, 1, 0], [t.tilt[0] / w, t.tilt[1] / w, 1.0]])
+        m = middle @ lean @ np.linalg.inv(middle) @ m
+    return m
 
 
 def frame(big, t, rng=None, noise=0.0):
     """Return the camera frame for the true state "t" of the view on the object "big"."""
-    w, h = SIZE
-    m = cv2.getRotationMatrix2D((t.x + w / 2, t.y + h / 2), t.turn, t.zoom)
-    m[:, 2] -= (t.x, t.y)
-    out = cv2.warpAffine(big, m, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    m = view(t)
+    if any(t.tilt):
+        out = cv2.warpPerspective(big, m, SIZE, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    else:
+        out = cv2.warpAffine(big, m[:2], SIZE, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
     if t.blur > 0.05:
         out = cv2.GaussianBlur(out, (0, 0), t.blur)
     if noise and rng is not None:
@@ -175,19 +202,42 @@ def sharpness(img, where=None):
     return float(detail[where].mean() if where is not None else detail.mean())
 
 
+def piece_errors(st, true):
+    """Return (fit, place) for the kept pieces, both in pixels. See the top of this file.
+
+    true  the Truth of each kept piece. A distance is the mean of five points of the frame,
+          so a wrong turn, size or tilt counts too.
+    """
+    w, h = SIZE
+    points = np.float64([[w / 2, h / 2], [w * 0.1, h * 0.1], [w * 0.9, h * 0.1], [w * 0.1, h * 0.9], [w * 0.9, h * 0.9]])
+    start = np.array([[1, 0, -true[0].x], [0, 1, -true[0].y], [0, 0, 1.0]])
+    real = [start @ np.linalg.inv(view(t)) for t in true]
+    found = [p.move for p in st.placed]
+
+    def off(a, b):
+        """Return how far the five points are apart after the moves a and b."""
+        return float(np.linalg.norm(cv2.perspectiveTransform(points[None], a)[0]
+                                    - cv2.perspectiveTransform(points[None], b)[0], axis=1).mean())
+    place = max(off(a, b) for a, b in zip(found, real))
+    fit = max((off(np.linalg.inv(found[j]) @ found[i], np.linalg.inv(real[j]) @ real[i])
+               for i in range(len(true)) for j in range(i)
+               if abs(true[i].x - true[j].x) < w * 0.7 and abs(true[i].y - true[j].y) < h * 0.7), default=0.0)
+    return fit, place
+
+
 def simulate(big, truth, hand, seed=0, make=stitch.Stitcher):
     """Give the frames of a run to a Stitcher. Return (report, stitched picture).
 
     big    the object.
     truth  from path().
     make   makes the Stitcher. A test can give another one.
-    The report is a dict: frames, pieces, cover, error_median, error_max, sharp, differ, lost,
-    ms_mean, ms_90 and states (how often each state came).
+    The report is a dict: frames, pieces, cover, error_median, error_max, fit, place
+    (each is a pair: before and after the line-up), sharp, differ, lost, ms_mean, ms_90 and states (how often each state came).
     """
     rng = np.random.default_rng(seed + 1)
     w, h = SIZE
     st = make()
-    states, times, errors, pieces = Counter(), [], [], 0
+    states, times, errors, pieces, true = Counter(), [], [], 0, []
     x0, y0 = truth[0].x, truth[0].y
     for t in truth:
         picture = frame(big, t, rng, hand.noise)
@@ -195,11 +245,17 @@ def simulate(big, truth, hand, seed=0, make=stitch.Stitcher):
         state = st.add(picture)
         times.append((time.perf_counter() - start) * 1000)
         states[state] += 1
+        if len(st.placed) > len(true):
+            true.append(t)                  # this frame is a kept piece
         if st.pieces > pieces:
             # A new piece. Its place in the mosaic is st.pos, and the mosaic starts at the first view.
             pieces = st.pieces
             errors.append(math.hypot(st.pos[0] - (t.x - x0), st.pos[1] - (t.y - y0)))
+    # The live picture is measured first. Then the line-up moves the pieces.
+    live = piece_errors(st, true)
     out = st.result()
+    st.finish()
+    final = piece_errors(st, true)
     bx, by, bw, bh = st.bounds
     mask = st.mask[by:by + bh, bx:bx + bw] > 0
     # The area that the path saw, in the pixels of the stitched picture.
@@ -223,7 +279,8 @@ def simulate(big, truth, hand, seed=0, make=stitch.Stitcher):
     times.sort()
     report = dict(frames=len(truth), pieces=st.pieces, cover=cover,
                   error_median=float(np.median(errors)) if errors else 0.0,
-                  error_max=float(max(errors)) if errors else 0.0, sharp=sharp, differ=differ,
+                  error_max=float(max(errors)) if errors else 0.0,
+                  fit=(live[0], final[0]), place=(live[1], final[1]), sharp=sharp, differ=differ,
                   lost=states[stitch.LOST] / len(truth), ms_mean=sum(times) / len(times),
                   ms_90=times[int(len(times) * 0.9)], states=dict(states))
     return report, out
@@ -233,6 +290,7 @@ def line(name, r):
     """Return the report of one case as one line of text."""
     return (f"{name:7} cover {r['cover'] * 100:5.1f} %  pieces {r['pieces']:3}  "
             f"error {r['error_median']:5.1f} px, largest {r['error_max']:6.1f} px  sharp {r['sharp'] * 100:5.1f} %  "
+            f"fit {r['fit'][0]:4.1f} -> {r['fit'][1]:4.1f} px  place {r['place'][0]:4.1f} -> {r['place'][1]:4.1f} px  "
             f"differ {r['differ']:4.1f}  "
             f"lost {r['lost'] * 100:4.1f} %  ms {r['ms_mean']:5.1f}, 9 of 10 below {r['ms_90']:5.1f}")
 
@@ -257,7 +315,7 @@ def main(argv=None):
         Path(args.out).mkdir(parents=True, exist_ok=True)
     for name in args.cases or CASES:
         hand, about = CASES[name]
-        report, out = simulate(big, path(ROWS, hand, args.seed), hand, args.seed)
+        report, out = simulate(big, path(LOOP if name == "loop" else ROWS, hand, args.seed), hand, args.seed)
         print(line(name, report), "|", about)
         if args.out:
             cv2.imwrite(str(Path(args.out) / f"{name}.png"), out)

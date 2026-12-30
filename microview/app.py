@@ -1766,6 +1766,7 @@ class App:
         self.focus_peak = 1.0
         self.lapse = self.stack = None
         self.stitch = None                # the running live stitching, see toggle_stitch()
+        self.joining = None               # while the app joins the pieces at the finish: the text for the user
         self.timer_left, self.rec_path = 0, None
         self.msg_until, self.closing, self.is_full = 0, False, False
         self.thumbs = []
@@ -3948,10 +3949,15 @@ class App:
         Start: self.stitch holds the Stitcher, the last frame it got and the small map for
         the corner of the canvas. step_stitch() then gives it each new camera frame while
         the user slides the part.
-        Finish: the mosaic gets the adjustments on the file-work thread, like a live frame
-        but without focus peaking. The result is shown as a still picture and is not saved
-        yet. Its scale is the scale of the live picture, so measurements on it are valid.
+        Finish: the file-work thread lines up all pieces (see Stitcher.finish) and gives the
+        picture the adjustments, like a live frame but without focus peaking. That takes some
+        seconds. Until it ends, self.joining has the text for the user, which shows above the
+        picture and on the button, and the button is locked: a second click would start a new
+        run, and the finished picture would then cancel it. The result is shown as a still
+        picture and is not saved yet. Its scale is the scale of the live picture, so measurements on it are valid.
         """
+        if self.joining is not None:
+            return self.say("The app still joins the pieces. Wait until the large picture shows", True)
         if self.stitch is None:
             if self.eng.still is not None or not self.cam.connected:
                 return self.say("Stitching needs the live picture", True)
@@ -3965,7 +3971,22 @@ class App:
         if st.pieces < 2:
             return self.say("Nothing to stitch: the part did not move", True)
         adj, mmpp = {**self.eng.adj, "peaking": False}, self.mmpp()
-        self.say(f"Joining {st.pieces} pieces…", secs=120)
+        self.show_joining(0)
+        shown = [0]
+
+        def progress(part):
+            """File-work thread: show how much of the work is done, in steps of 5 %."""
+            step = int(part * 20) * 5
+            if step > shown[0]:
+                shown[0] = step
+                self.uiq.put(lambda: self.show_joining(step))
+
+        def work():
+            """File-work thread: join the pieces. The button is free again at the end, also after an error."""
+            try:
+                return adjust(st.finish(progress), adj)
+            finally:
+                self.uiq.put(lambda: self.show_joining(None))
 
         def done(img):
             """UI thread: show the large picture, with the scale that was in use at the finish."""
@@ -3973,7 +3994,16 @@ class App:
             why = "The picture reached its largest size, so stitching finished. " if full else ""
             self.say(f"{why}Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.",
                      full, secs=30 if full else 10)
-        self.background(lambda: adjust(st.result(), adj), done)
+        self.background(work, done)
+
+    def show_joining(self, percent):
+        """Show how far the joining of the pieces is, and lock the stitch button. None: it is done."""
+        self.joining = None if percent is None else f"Joining the pieces… {percent} %"
+        self.stitch_btn.config(text=self.joining or "Start stitching")
+        self.stitch_btn.state(["!disabled" if self.joining is None else "disabled"])
+        if self.joining:
+            self.say(f"{self.joining} Wait until the large picture shows.", secs=120)
+        self.mark_dirty()
 
     def step_stitch(self):
         """Give the newest camera frame to the running stitching. tick() calls this while it runs.
@@ -4033,9 +4063,9 @@ class App:
         The items have the tag "ov", so render() removes them with the marks.
         """
         s = self.stitch
-        if not s or s["map"] is None:
+        if self.joining is None and (not s or s["map"] is None):
             return
-        level, short = s.get("hint", ("go", ""))
+        level, short = ("wait", self.joining) if self.joining else s.get("hint", ("go", ""))
         colour, ink = {"go": (GO, GO_TEXT), "wait": (WARN, STAGE), "stop": (DANGER, DANGER_TEXT)}[level]
         if short:
             mid = self.cv.winfo_width() // 2
@@ -4043,6 +4073,8 @@ class App:
             x0, y0, x1, y1 = self.cv.bbox(label)
             self.cv.tag_lower(self.cv.create_rectangle(x0 - 16, y0 - 7, x1 + 16, y1 + 7, fill=colour, outline=EDGE,
                                                        tags="ov"), label)
+        if self.joining:
+            return                            # stitching is over: there is no map
         mw, mh = s["map"].width(), s["map"].height()
         x, y = self.cv.winfo_width() - mw - 12, 12
         self.cv.create_rectangle(x - 3, y - 3, x + mw + 3, y + mh + 3, fill=STAGE, outline=EDGE, tags="ov")
@@ -4373,7 +4405,7 @@ class App:
         under the running capture.
         """
         return (self.eng.writer is not None or bool(self.lapse) or self.stack is not None
-                or self.stitch is not None)
+                or self.stitch is not None or self.joining is not None)
 
     def new_menu(self, parent=None):
         """Return an empty pop-up menu in the colours of the app."""
@@ -5602,6 +5634,7 @@ def self_test(report=None):
         st = Stitcher()
         for x in range(0, 120, 8):
             st.add(np.roll(frame, -x, axis=1))
+        st.finish()
         adjust(frame, dict(DEFAULT_ADJ))
         sqlite3.connect(":memory:").execute("select 1").fetchone()
         import ssl                        # the update check needs it, and a packed program can lack it
