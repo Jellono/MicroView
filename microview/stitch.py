@@ -40,6 +40,10 @@ How it works:
          and a slow second pass repairs a blurred area.
        - The new piece fades into the content next to it, so the seams do not show.
 
+7. Line up. Each piece adds a small error to the position. When the user finishes,
+   finish() moves all pieces together until they fit best, and draws the mosaic again
+   from the kept pieces. See microview/lineup.py.
+
 This module has no user interface. The app calls add() for each new camera frame and
 reads "state" to tell the user what to do.
 """
@@ -48,11 +52,16 @@ import math
 import cv2
 import numpy as np
 
+from . import lineup
+
 # States of the Stitcher after add(), for the hint to the user. See the class Stitcher.
 START, OK, ADDED, LOST, FULL = "start", "ok", "added", "lost", "full"
 FOCUS, TOO_FAST, UNSURE, TURNED, HEIGHT = "focus", "fast", "unsure", "turned", "height"
 
 MAX_PIXELS = 120_000_000       # the largest mosaic, with its spare edge. 120 megapixels use about 480 MB of memory
+PIECE_QUALITY = 95             # the JPEG quality of the kept pieces
+PIECE_BYTES = 600_000_000      # the most memory for the kept pieces. Above it, finish() gives the live mosaic
+LINE_UP_FROM = 0.002           # finish() draws again when the pieces are off by more than this part of the width
 HOLE = 0.25                    # a pixel of the map is empty when this part of its mosaic pixels is empty
 STRIPE = 6                     # the width of a stripe in the empty areas of the map, in pixels
 ANT = 4                        # the length of a dash of the moving line on the map, in pixels
@@ -141,6 +150,9 @@ class Stitcher:
         # The kept details of the pieces: for each piece the places on the mosaic and the
         # descriptions of its new details. "mark_all" is all of them joined, made when needed.
         self.marks, self.mark_cells, self.mark_all = [], set(), None
+        # The pieces for the line-up at the end, and their memory. None: they became too large.
+        self.placed, self.placed_bytes = [], 0
+        self.off = None                     # after finish(): the error of the pieces (before, after) in pixels
         self.fresh = None                   # the details of the frame that fix() confirmed last, for keep()
         self.still = 0                      # frames since the last paste, for the search for a sharper picture
         self.last_small = None              # the frame before this one, with or without a position
@@ -293,6 +305,26 @@ class Stitcher:
         if new.any():
             self.marks.append((places[new], about[new]))
             self.mark_all = None
+
+    def remember(self, frame, found, move, s, shift=(0.0, 0.0)):
+        """Keep a frame that went into the mosaic for the line-up at the end. Arguments: see keep().
+
+        The frame is kept as the camera gave it, as a JPEG file in memory. When all pieces
+        need more than PIECE_BYTES, they are dropped, and finish() gives the live mosaic.
+        """
+        if self.placed is None:
+            return
+        points, about = found
+        picture = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, PIECE_QUALITY])[1]
+        if about is not None and about.dtype != np.uint8:
+            about = np.clip(about, 0, 255).astype(np.uint8)      # SIFT gives whole numbers from 0 to 255
+        whole = np.eye(3)
+        whole[:2] = move
+        whole[:2, 2] = whole[:2, 2] / s + np.float64(shift)
+        self.placed.append(lineup.Piece(picture, np.float64(points) / s, about, whole))
+        self.placed_bytes += picture.nbytes + (0 if about is None else about.nbytes)
+        if self.placed_bytes > PIECE_BYTES:
+            self.placed = None
 
     def marks_near(self, x0, y0, x1, y1):
         """Return (places, descriptions) of the kept details in a rectangle of the mosaic. Both can be empty."""
@@ -605,6 +637,7 @@ class Stitcher:
             self.box = (0, 0, w, h)
             found, s = self.details(frame)
             self.keep(found, np.float32([[1, 0, 0], [0, 1, 0]]), s)
+            self.remember(frame, found, np.float32([[1, 0, 0], [0, 1, 0]]), s)
             self.pieces, self.state = 1, ADDED
             return self.state
         if frame.shape[1::-1] != self.size:
@@ -713,6 +746,7 @@ class Stitcher:
         self.still = 0 if moved or ratio is None else -PAUSE
         if ratio is None:
             return self.state
+        self.remember(frame, *self.fresh)
         b = self.box
         self.box = (min(b[0], x), min(b[1], y), max(b[2], x + w), max(b[3], y + h))
         if moved:
@@ -755,6 +789,56 @@ class Stitcher:
             return None
         x, y, w, h = self.bounds
         return self.canvas[y:y + h, x:x + w].copy()
+
+    def finish(self, progress=None):
+        """Line up all pieces and return the final picture. The Stitcher takes no frames after this.
+
+        progress  an optional function that gets the part of the work that is done, 0 to 1.
+        The pieces are drawn again only when they were off by more than LINE_UP_FROM of the
+        width and the line-up made that better. Else the picture is the live mosaic, as
+        result() gives it. This takes some seconds, so do not call it on the UI thread.
+        """
+        if self.placed is None or len(self.placed) < 3:
+            return self.result()
+        pairs = _Bytes(self.pairs, hasattr(cv2, "SIFT_create"))
+        moves, before, after = lineup.line_up(self.placed, self.size, pairs,
+                                              progress and (lambda v: progress(v * 0.6)))
+        self.off = before, after
+        if after >= before or before < self.size[0] * LINE_UP_FROM:
+            return self.result()
+        for piece, move in zip(self.placed, moves):
+            piece.move = move
+        again = self.draw(progress and (lambda v: progress(0.6 + v * 0.4)))
+        return self.result() if again is None else again.result()
+
+    def draw(self, progress=None):
+        """Paste all kept pieces at their moves into a new mosaic. Return that Stitcher, or None when it is too large.
+
+        The pieces go in by the same rules as in the live picture: see paste().
+        """
+        w, h = self.size
+        new = Stitcher(int(self.max_pixels * 1.25))              # the corrected picture can be a little larger
+        for k, piece in enumerate(self.placed):
+            frame = cv2.imdecode(piece.picture, cv2.IMREAD_COLOR)
+            if k == 0:
+                new.placed = None                                # the copy needs no pieces of its own
+                new.add(frame)
+                continue
+            middle = piece.move @ (w / 2, h / 2, 1)
+            x, y = round(middle[0] / middle[2] - w / 2), round(middle[1] / middle[2] - h / 2)
+            # The part of the move that is left after the shift by whole pixels.
+            around = np.array([[1, 0, -x], [0, 1, -y], [0, 0, 1.0]]) @ piece.move
+            frame = cv2.warpPerspective(frame, around, (w, h), flags=cv2.INTER_LINEAR)
+            valid = cv2.warpPerspective(np.full((h, w), 255, np.uint8), around, (w, h), flags=cv2.INTER_NEAREST)
+            valid = cv2.erode(valid, np.ones((5, 5), np.uint8))
+            if not new.room(x, y):
+                return None
+            new.paste(frame, x, y, valid=valid)
+            b = new.box
+            new.box = (min(b[0], x), min(b[1], y), max(b[2], x + w), max(b[3], y + h))
+            if progress:
+                progress((k + 1) / len(self.placed))
+        return new
 
     def preview_view(self, longest=220):
         """Return only the rectangle of the current view on the preview picture. Faster than preview()."""
@@ -822,3 +906,16 @@ def show_empty(small, empty, step, back, stripe, light, dark):
     dash = ((xs + ys + int(step)) // ANT) % 2 == 0
     out[edge & dash], out[edge & ~dash] = light, dark
     return out
+
+
+class _Bytes:
+    """The matcher of the Stitcher for descriptions that are kept as bytes. SIFT compares them as numbers."""
+
+    def __init__(self, pairs, numbers):
+        self.pairs, self.numbers = pairs, numbers
+
+    def knnMatch(self, a, b, k):
+        """Return the k best partners in b for each description in a."""
+        if self.numbers:
+            a, b = a.astype(np.float32), b.astype(np.float32)
+        return self.pairs.knnMatch(a, b, k=k)

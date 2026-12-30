@@ -56,6 +56,7 @@ python -m microview
 | `microview/calibration.py` | Calibration grid PDFs |
 | `microview/analysis.py` | Image analysis: edge snap, object count, lens correction, code reader, difference, PDF report |
 | `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
+| `microview/lineup.py` | The final line-up of stitching: moves all pieces together until they fit best |
 | `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |

@@ -451,8 +451,9 @@ The microscope sees only a few millimetres. Stitching joins many views into one 
 5. Look at the map in the top right corner of the picture. It shows the area you have so far, and a frame for the current view.
 6. Look for areas with stripes on the map. Those areas are empty: the microscope did not see them. A dashed line moves along each edge of an empty area. Move the view to a striped area to fill it.
 7. Cover the full area that you want. You can go left, right, up and down in any order.
-8. Click **Finish stitching**.
-9. Press <kbd>S</kbd> to save the large picture.
+8. Click **Finish stitching**. The app now fits all pieces together. The text above the picture shows how far it is.
+9. Wait until the large picture shows. The button is locked until then. A picture of 150 pieces takes about 25 seconds.
+10. Press <kbd>S</kbd> to save the large picture.
 
 ![Stitching in progress, with the map in the corner](img/stitching.jpg)
 
@@ -478,6 +479,7 @@ A piece goes into the large picture only when it is sharp and when its details f
 - Move slowly: about one quarter of the view each second is a good speed.
 - With an autofocus microscope, the best way is: move, stop, move, stop.
 - You can hold the microscope in the hand. The app finds the place, the angle and the size of each view, and turns and sizes the piece to fit. It corrects a turn of up to 25 degrees and a change of size of up to 30 %.
+- When you go around an area and come back, the two ends can be a little apart on the map. **Finish stitching** corrects that: it compares all pieces that overlap, moves them together until they fit best, and corrects a small tilt of the microscope.
 - The large picture has the scale of the first view. For a measurement on it, hold the microscope at the height of the first view, or use a stand.
 - After a long time without a better focus, the app takes a soft piece too. It never puts a soft piece on top of sharp content.
 - To repair a soft area, move the view back to it and hold it still until the picture is sharp. The app replaces each part of the area where the new picture is sharper. It never replaces sharp content with a softer picture.

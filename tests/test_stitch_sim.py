@@ -71,6 +71,17 @@ def test_stitching_follows_a_hand(big, name, error, cover):
     assert report["lost"] <= 0.05, report
 
 
+def test_a_path_that_comes_back_to_its_start_closes(big):
+    # The errors of the pieces add up on the way around. The line-up at the end takes them away.
+    hand = sim.CASES["loop"][0]
+    loop = [(150, 150), (1050, 150), (1050, 750), (150, 750), (150, 250)]
+    report, _ = sim.simulate(big, sim.path(loop, hand, seed=1), hand, seed=1)
+    assert report["fit"][0] > 8, report
+    assert report["fit"][1] < 6 and report["fit"][1] < report["fit"][0] * 0.6, report
+    # The line-up must not bend the picture: a measurement over a long distance stays valid.
+    assert report["place"][1] < report["place"][0] * 1.3, report
+
+
 def test_the_report_is_one_line(big, capsys, tmp_path, monkeypatch):
     monkeypatch.setattr(sim, "ROWS", SHORT)
     assert sim.main(["stand", "--out", str(tmp_path)]) == 0

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Finish stitching** fits all pieces together before it shows the large picture. Before, small errors added up when you went around an area and came back, and a word could be in the picture two times. It also corrects a small tilt of the microscope. This takes some seconds. The text above the picture shows how far it is, and the button is locked until the large picture shows.
 - **Stitching** shows the areas that are not stitched yet. On the map they have stripes, and a dashed line moves along each edge. Before, they were black, as a dark part of the object is. The map is also larger.
 - **Stitching** replaces soft content with a sharper view more often. Hold the view on an area that is a little soft: when the focus is better now, the app replaces each part that is sharper. Before, the whole view had to be much sharper.
 - **Stitching** finds the position again on any stitched area. Before, you had to move the part back to the last piece exactly, and stitching looked as if it had stopped.

@@ -732,7 +732,8 @@ TIPS = {
                         "are low (blue).", None),
     "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
                         "then finish. The hint above the picture tells you what to do: move on, slow down, wait for the "
-                        "focus, or move back. A piece goes in only when it is sharp and fits surely.", None),
+                        "focus, or move back. A piece goes in only when it is sharp and fits surely. At the "
+                        "finish the app fits all pieces together, which takes some seconds.", None),
 
     "Snap to edges": ("Snap to edges", "The ends of a Distance jump to the nearest sharp edge along the line. Two "
                       "people then get the same result.", None),
