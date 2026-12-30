@@ -731,7 +731,8 @@ TIPS = {
     "Show height map": ("Height map", "After a focus stack: shows which areas of the part are high (red) and which "
                         "are low (blue).", None),
     "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
-                        "then finish. The map in the corner shows what you have so far.", None),
+                        "then finish. The hint above the picture tells you what to do: move on, slow down, wait for the "
+                        "focus, or move back. A piece goes in only when it is sharp and fits surely.", None),
 
     "Snap to edges": ("Snap to edges", "The ends of a Distance jump to the nearest sharp edge along the line. Two "
                       "people then get the same result.", None),

@@ -5,6 +5,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **Stitching** finds the position again on any stitched area. Before, you had to move the part back to the last piece exactly, and stitching looked as if it had stopped.
+- **Stitching** puts a piece into the large picture only when its fine details fit the stitched picture surely. Before, a piece could go to a wrong place after a fast move. Now the app leaves a hole, and you move back to fill it.
+- **Stitching** waits for the focus. A microscope with autofocus gives soft pictures for a moment after each move. The app does not use them.
+- **Stitching** works with a microscope in the hand. It finds the place, the angle and the size of each view, and turns and sizes the piece to fit. It corrects a turn of up to 25 degrees, and a change of height that makes the picture up to 30 % larger or smaller.
+- **Stitching** finds the position again from any view that overlaps the stitched picture, also after a long time.
+- **Stitching** makes larger pictures: 120 megapixels, before 64. The hint **Almost full. Finish soon.** shows before the limit. When the app finishes at the limit, the message says why.
+- **Stitching** shows a hint above the picture: **Good. Move on.**, **Too fast. Slow down.**, **Wait for focus.**, **No sure match. Move back a little.**, **Turned too far. Turn back.**, **Height changed. Go back to it.** or **Position lost. Move back to the map.** The frame on the map has the colour of the hint.
+- **Stitching** does not put a soft picture on top of a sharp area. A slow second pass repairs a soft area.
+- **Stitching** makes the brightness of each new piece equal to the stitched picture, and the new piece fades into it. The seams are harder to see.
+
 ### Fixed
 
 - **Camera controls**: some cameras list the gain or the white balance and take each value, but their picture does not change. The window showed sliders that did nothing. The app now tests each control with the picture, one time for each camera model, and does not show a control without effect. A note names these controls, and **Test again** repeats the test. The microscope `349C:3601` is such a camera.
