@@ -26,7 +26,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
-- **Camera controls**: some cameras list the gain or the white balance and take each value, but their picture does not change. The window showed sliders that did nothing. The app now tests each control with the picture, one time for each camera model, and does not show a control without effect. A note names these controls, and **Test again** repeats the test. The microscope `349C:3601` is such a camera.
+- **Camera controls**: some cameras list the gain or the white balance and take each value, but their picture does not change. The window showed sliders that did nothing. The app now tests each control with the picture, one time for each camera model, and does not show a control without effect. The test uses values at the ends and inside the range, because the microscope `0AC8:3420` ignores its highest white balance. A note names these controls, and **Test again** repeats the test. The microscope `349C:3601` is such a camera.
 
 ## [1.8.0] - 2026-12-29
 

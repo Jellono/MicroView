@@ -230,7 +230,7 @@ def test_a_driver_error_does_not_stop_the_picture(monkeypatch, windows_only):
 
 
 def test_a_project_does_not_bring_its_controls():
-    assert "controls" in app.LOCAL_KEYS and "control_test" in app.LOCAL_KEYS
+    assert "controls" in app.LOCAL_KEYS and "no_effect" in app.LOCAL_KEYS
 
 
 # ------------------------------------------------------------ the test with the picture
@@ -276,6 +276,18 @@ def test_a_control_that_does_not_change_the_picture_is_found():
     assert controls.without_effect(s.has, s.change, s.look) == ["gain", "white"]
     s = Scene(works=("white",))
     assert controls.without_effect(s.has, s.change, s.look) == ["exposure", "gain"]
+
+
+def test_a_control_with_a_highest_value_that_the_camera_ignores_stays():
+    """The microscope 0AC8:3420 takes its highest white balance, but keeps the picture that it had (#21)."""
+    s, shown = Scene(), {"white": 29}
+
+    def look():
+        if s.now["white"][0] != s.has["white"]["hi"]:
+            shown["white"] = s.now["white"][0]
+        return [120.0 - shown["white"] / 10, 120.0, 120.0 + shown["white"] / 10]
+    assert controls.without_effect({"white": s.has["white"]}, s.change, look) == []
+    assert s.now["white"] == (29, False)
 
 
 def test_the_test_puts_each_control_back():
