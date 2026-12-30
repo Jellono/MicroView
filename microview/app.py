@@ -112,7 +112,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope", "controls", "camera_names", "control_test")
+              "microscope", "controls", "camera_names", "no_effect")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1192,7 +1192,7 @@ class Camera(threading.Thread):
         cap  the open camera. The test of controls.without_effect() needs its pictures.
         gen  the value of self.gen at the start of the connection: the test stops at a change.
         has  the controls of camera number idx, from controls.read().
-        The test runs one time for each camera_id() and takes about one second. In that time
+        The test runs one time for each camera_id() and takes some seconds. In that time
         the window keeps the last picture. A test that was not possible, or an error, keeps
         all controls: it is better to show a slider without effect than to hide a good one.
         """
@@ -1720,8 +1720,8 @@ class App:
         self.cam = camera or Camera(self.cfg["device"], self.cfg["res"], self.cfg["microscope"])
         self.cfg["controls"] = {k: v for k, v in self.cfg["controls"].items() if isinstance(v, dict)}
         self.cam.saved_controls = self.cfg["controls"]
-        self.cfg["control_test"] = {k: v for k, v in self.cfg["control_test"].items() if isinstance(v, list)}
-        self.cam.tested = self.cfg["control_test"]
+        self.cfg["no_effect"] = {k: v for k, v in self.cfg["no_effect"].items() if isinstance(v, list)}
+        self.cam.tested = self.cfg["no_effect"]
         self.controls_win = None          # the open window for the camera controls, see CameraControls
         self.chosen = self.cfg["device"]  # the camera that the user of this computer selected, see remember_camera()
         self.eng = Engine(self.cam, lambda m: self.uiq.put(lambda: self.say(m, True)))
@@ -1802,6 +1802,8 @@ class App:
             controls      the camera controls that the user set: camera_id() -> {name: [value, automatic]}
             camera_names  the names that the user gave to cameras: camera_id() -> {"name": ..., "usb": the USB name}.
                           "device" always holds the USB name, so a new name does not change the camera in use.
+            no_effect     the controls that do not change the picture: camera_id() -> [names], see Camera._usable().
+                          The older setting "control_test" can hold wrong results, so the app ignores it (#21).
             line_up       move and turn the picture to fit the reference (Compare tab)
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
@@ -1810,7 +1812,7 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={}, camera_names={}, control_test={})
+                   controls={}, camera_names={}, no_effect={})
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -4558,7 +4560,8 @@ class App:
             log.exception("project sync on close")
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
-        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names", "control_test")}
+        keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names",
+                                         "no_effect")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()
@@ -5355,7 +5358,7 @@ class CameraControls:
 
     def test_again(self):
         """Test again which controls change the picture, for example with a brighter part under the microscope."""
-        self.app.cfg["control_test"].pop(self.cam.source[0], None)
+        self.app.cfg["no_effect"].pop(self.cam.source[0], None)
         self.cam.test_again()
         self.app.say("Testing the controls of the camera…", False, 4)
 

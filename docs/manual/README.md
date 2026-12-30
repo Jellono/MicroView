@@ -401,7 +401,7 @@ The sliders in the Image tab change the picture after the capture. The camera co
 
 The window shows only the controls that your camera has. Many microscopes have no control, or only some of them. Some cameras show a control but do not change it. Then the slider turns off and shows "only the camera sets this".
 
-Some cameras list a control and take each value, but their picture stays the same. Micro View tests this one time for each camera model, at the first connection. The test sets each control to its lowest and its highest value and compares the pictures. It takes about one second. The window does not show a control that failed the test, and a note names it. Use the sliders in the Image tab for such a camera.
+Some cameras list a control and take each value, but their picture stays the same. Micro View tests this one time for each camera model, at the first connection. The test sets each control to different values and compares the pictures. It takes about five seconds, and the picture stands still in that time. The window does not show a control that failed the test, and a note names it. Use the sliders in the Image tab for such a camera.
 
 The test needs a steady picture that is not almost black or almost white. If the picture is not like that, the test waits for the next connection. Click **Test again** in the note to repeat the test, for example with a different part under the microscope.
 

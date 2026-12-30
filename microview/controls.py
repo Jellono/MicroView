@@ -17,8 +17,8 @@ walk_cameras() in app.py explains how the app calls COM.
 A control is a dict with the keys lo, hi, step, default, can_auto, value and auto.
 
 Some cameras list a control, take each value and give it back, but do not change the picture.
-The driver cannot tell. So without_effect() sets each control to its two ends and looks at the
-picture.
+The driver cannot tell. So without_effect() sets each control to some of its values and looks at
+the picture.
 
 Author: David Libby
 """
@@ -150,8 +150,9 @@ def without_effect(has, change, look):
     look()        returns the mean blue, green and red of the picture after the camera had time
                   for the last change, or None when there is no picture.
 
-    The test sets each control to its lowest and to its highest value and compares the two
-    pictures. It is not possible when the picture is almost black or white, or when it moves:
+    The test sets each control to its lowest and to its highest value and compares the
+    pictures. When they are equal, it also tries two values inside the range, see _samples().
+    It is not possible when the picture is almost black or white, or when it moves:
     then the caller tries again at the next connection. At the end each control has the value
     and the automatic setting that it had at the start.
     """
@@ -170,18 +171,37 @@ def without_effect(has, change, look):
         if max(abs(a - b) for a, b in zip(first, second)) > STEADY_MAX:
             return None
         for n in names:
-            change({n: (has[n]["lo"], False)})
-            low = look()
-            change({n: (has[n]["hi"], False)})
-            high = look()
-            change({n: (start[n][0], False)})
-            if low is None or high is None:
-                return None
-            if max(abs(a - b) for a, b in zip(low, high)) < EFFECT_MIN:
+            looks = []
+            for v in _samples(has[n]):
+                change({n: (v, False)})
+                got = look()
+                if got is None:
+                    return None
+                looks.append(got)
+                if _spread(looks) >= EFFECT_MIN:
+                    break                 # the control works, more values tell nothing new
+            else:
                 dead.append(n)
+            change({n: (start[n][0], False)})
         return dead
     finally:
         change(start)
+
+
+def _samples(c):
+    """Return the values of the control c that the test uses: the two ends, then two values between them.
+
+    The ends come first, because they show most effects at once. They are not sufficient: the
+    microscope 0AC8:3420 has a white balance from 0 to 8192, but it ignores 8192 and keeps
+    the picture that it had. So the two ends look equal, and 8191 is very different.
+    """
+    third = (c["hi"] - c["lo"]) / 3
+    return list(dict.fromkeys(fit(c, v) for v in (c["lo"], c["hi"], c["lo"] + third, c["hi"] - third)))
+
+
+def _spread(looks):
+    """Return the largest difference of one colour between the pictures in looks, in grey levels."""
+    return max(max(one) - min(one) for one in zip(*looks))
 
 
 def fit(c, value):
