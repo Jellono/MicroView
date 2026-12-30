@@ -33,7 +33,7 @@ An app to view, measure and inspect parts with a USB microscope. It is built and
 - **Image adjustments**: brightness, contrast, gamma, sharpening, noise reduction, white balance, false colour and focus highlighting
 - **Measuring**: distance, rectangle, circle, angle and area, in mm, µm, inches or mil once calibrated
 - **Precise measuring**: snap to edges, tolerance check (OK / OUT), object count, reusable marks and lens correction
-- **Capture**: snapshots, video, time-lapse, and focus stacking with a height map
+- **Capture**: snapshots, also by itself when the picture changes, video, time-lapse, and focus stacking with a height map
 - **Live stitching**: slide a large part below the lens and get one large picture that you can measure
 - **Inspection**: pass/fail log (CSV), reports as a web page or PDF, part names from a QR code or barcode
 - **Compare**: split, blend, difference, highlight or blink against a reference picture, with a difference alarm. The app lines the part up with the reference and checks each marked area
@@ -207,7 +207,7 @@ Please open an issue to report what works and what does not.
 | Path | Contents |
 |---|---|
 | `microview.pyw` | Launcher. Double-click it to start the app |
-| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `controls.py` (camera controls), `align.py` (line up with the reference), `single.py` (one window for each settings folder), `websearch.py` (web search for the picture) |
+| `microview/` | The app: `app.py` (window, camera, tools), `help.py` (tips and tour), `project.py` (project files), `calibration.py` (calibration grids), `paths.py` (file locations), `themes.py` (colour themes), `stitch.py` (live stitching), `analysis.py` (edge snap, object count, lens correction and more), `update.py` (version check and update), `controls.py` (camera controls), `align.py` (line up with the reference), `single.py` (one window for each settings folder), `websearch.py` (web search for the picture), `watch.py` (snapshot when the picture changes) |
 | `docs/` | The user manual (`manual/`), the guide that F1 opens (`guide.html`) and their pictures |
 | `calibration/` | The two calibration grids as PDF |
 | `Sample Project/` | A project that shows each feature |

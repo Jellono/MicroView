@@ -720,6 +720,11 @@ TIPS = {
                                        None),
     "Snapshot in 3 s (no shake)": ("Snapshot timer", "Gives you three seconds to let go, so the picture isn't "
                                    "shaken.", "timer"),
+    "watch_limit": ("Change for a snapshot", "How much of the picture must change, in percent, from 0.5 to 99. While "
+                    "the app watches, the button shows the change now. So you can see which number fits.", None),
+    "Start watching": ("Snapshot at a change", "Takes a snapshot by itself when enough of the picture changes, for "
+                       "example when you put a new part below the lens. It waits until the picture is still. The "
+                       "empty view from the start is not saved again. Click again to stop.", None),
     "Open folder": ("Open folder", "Shows your saved pictures and videos.", None),
     "Change folder…": ("Change folder", "Choose where pictures and videos are saved.", None),
     "lapse_every": ("Seconds between pictures", "0.5 or more.", None),
@@ -830,6 +835,8 @@ TOUR = [
     (1, "Scale bar (needs calibration)", "Guides", "Show a scale bar, crosshair or grid over the picture.", "bar"),
     (2, "Snapshot in 3 s (no shake)", "Saving pictures", "Choose the file type and folder here. The timer gives the "
      "stand a moment to stop shaking.", "timer"),
+    (2, "Start watching", "Snapshot at a change", "The app watches the picture. Put a new part below the lens, and it "
+     "takes a snapshot by itself.", None),
     (2, "Start time-lapse", "Time-lapse", "Set how often and how many, then start. You get the pictures and a video.",
      "lapse"),
     (2, "Start focus stack", "Tall parts", "Start, slowly turn the focus from bottom to top, then finish. You get one "
@@ -965,6 +972,8 @@ class Help:
             return f"{a.stitch['st'].pieces} pieces joined so far. Click to finish."
         if key == "Start time-lapse" and a.lapse:
             return f"{a.lapse['n']} taken, {a.lapse['left']} to go. Click to stop."
+        if key == "Start watching" and a.watch:
+            return f"{a.watch.saved} saved so far. Click to stop."
         if key == "view_mode":
             return f"Now: {e.adj['mode']}"
         return ""
@@ -1296,6 +1305,8 @@ class Help:
             return anchor("Start focus stack")
         if a.stitch is not None:
             return anchor("Start stitching")
+        if a.watch:
+            return anchor("Start watching")
         if a.tool.get() != "Pan":
             return anchor(a.tool.get())
         if w is a.cv:

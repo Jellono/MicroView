@@ -5,6 +5,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Start watching** (Capture tab): the app takes a snapshot by itself when a set part of the picture changes, for example when you put a new part below the lens. Type the change in percent. The app waits until the picture is still, and it does not save the empty view again. The button shows the change now and the number of snapshots. The pictures go into the capture folder, or into the open project.
+
+### Changed
+
+- **Show height map** is now next to **Start focus stack**, to make room in the Capture tab.
+
 ## [1.8.1] - 2026-12-30
 
 ### Added

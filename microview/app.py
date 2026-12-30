@@ -89,7 +89,7 @@ from . import help as help_module
 from . import single
 from . import stitch as stitch_module
 from . import update as update_module
-from . import websearch
+from . import watch, websearch
 from .help import Help
 from .stitch import Stitcher
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
@@ -1766,6 +1766,8 @@ class App:
         self.special = None               # "calibrate" / "white" one-shot tools
         self.focus_peak = 1.0
         self.lapse = self.stack = None
+        self.watch = self.watch_key = None    # the running watch.Watch, and the camera and picture size it looks at
+        self.watch_next = 0.0             # the time of its next look
         self.stitch = None                # the running live stitching, see toggle_stitch()
         self.joining = None               # while the app joins the pieces at the finish: the text for the user
         self.timer_left, self.rec_path = 0, None
@@ -1833,6 +1835,7 @@ class App:
                           The older setting "control_test" can hold wrong results, so the app ignores it (#21).
             line_up       move and turn the picture to fit the reference (Compare tab)
             search_engine the web page that "Search the web" opens, a key of websearch.ENGINES
+            watch_limit   how much of the picture must change for a snapshot, in percent (Capture tab)
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
@@ -1840,7 +1843,8 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={}, camera_names={}, no_effect={}, search_engine=websearch.DEFAULT)
+                   controls={}, camera_names={}, no_effect={}, search_engine=websearch.DEFAULT,
+                   watch_limit=5.0)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -2251,6 +2255,17 @@ class App:
         self.check(f, "Include marks and scale bar", self.burn_var)
         self.check(f, "Also save a copy without marks", self.clean_var)
         self.row(f, ("Snapshot in 3 s (no shake)", self.timer_snap))
+        wf = ttk.Frame(f)
+        wf.pack(fill="x", pady=2)
+        ttk.Label(wf, text="When ").pack(side="left")
+        self.watch_box = tk.StringVar(value=f"{self.cfg['watch_limit']:g}")
+        e = ttk.Entry(wf, textvariable=self.watch_box, width=5)
+        e.pack(side="left")
+        self.helper.tip(e, "watch_limit")
+        ttk.Label(wf, text=" % changes ").pack(side="left")
+        self.watch_btn = self.button(wf, "Start watching", self.toggle_watch)
+        self.watch_btn.pack(side="left", fill="x", expand=True)
+        self.show_watch()                 # the watch goes on when a new theme makes the window again
         self.row(f, ("Open folder", self.open_folder), ("Change folder…", self.pick_folder))
         self.folder_lbl = ttk.Label(f, text=self.cfg["folder"], style="Dim.TLabel", wraplength=300)
         self.folder_lbl.pack(anchor="w")
@@ -2272,9 +2287,12 @@ class App:
         ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left",
                   text="For tall parts: start, slowly turn the focus from bottom to top, then finish. "
                        "The sharp areas are merged into one picture.").pack(anchor="w")
-        self.stack_btn = self.button(f, "Start focus stack", self.toggle_stack)
-        self.stack_btn.pack(fill="x", pady=3)
-        self.row(f, ("Show height map", self.show_height))
+        # Two buttons in one row: the tab is as high as the window, so each row counts.
+        sf = ttk.Frame(f)
+        sf.pack(fill="x", pady=3)
+        self.stack_btn = self.button(sf, "Start focus stack", self.toggle_stack)
+        self.stack_btn.pack(side="left", fill="x", expand=True, padx=1)
+        self.button(sf, "Show height map", self.show_height).pack(side="left", fill="x", expand=True, padx=1)
         self.head(f, "Stitching")
         ttk.Label(f, style="Dim.TLabel", wraplength=300, justify="left",
                   text="For parts larger than the view: start, slowly slide the part below the lens, "
@@ -3811,6 +3829,62 @@ class App:
         else:
             self.snap()
 
+    def toggle_watch(self):
+        """Start to watch the picture for a change, or stop. Each change gives a snapshot, see microview/watch.py.
+
+        The snapshots are normal ones: they go into the capture folder, or into the open project.
+        """
+        if self.watch:
+            n, self.watch = self.watch.saved, None
+            self.show_watch()
+            return self.say(f"Stopped watching. {n} {'picture' if n == 1 else 'pictures'} saved")
+        limit = watch.read_limit(self.watch_box.get())
+        if limit is None:
+            return self.say(f"Type a change from {watch.LIMITS[0]:g} to {watch.LIMITS[1]:g} %", True)
+        self.watch, self.watch_key, self.watch_next = watch.Watch(limit), None, 0.0
+        self.show_watch()
+        self.say(f"Watching. A snapshot follows when more than {limit:g} % of the picture changes and it is still again",
+                 secs=8)
+
+    def show_watch(self, paused=False):
+        """Set the text of the watch button: what a click does, the change now and the number of snapshots."""
+        w = self.watch
+        text = ("Start watching" if w is None else f"Stop  (paused, {w.saved} saved)" if paused else
+                f"Stop  {w.now:.1f} %, {w.saved} saved")
+        if text != self.watch_btn.cget("text"):
+            self.watch_btn.config(text=text, style="TButton" if w is None else "Rec.TButton")
+
+    def step_watch(self):
+        """Give the live picture to the watch, and take a snapshot when it says so. tick() calls this while it runs.
+
+        The frame is the engine picture after the rotation and before the adjustments, so a slider or
+        a compare mode is not a change. The watch pauses while the picture is frozen, the camera is
+        away, or a focus stack or stitching runs: there the user moves the focus or the part. Another
+        camera, picture size or rotation gives a new start, because the old view does not fit it.
+        """
+        now, w = time.time(), self.watch
+        if now < self.watch_next:
+            return
+        self.watch_next = now + watch.EVERY
+        f = self.eng.oriented
+        if (f is None or self.eng.still is not None or not self.cam.connected
+                or self.stack is not None or self.stitch is not None or self.joining is not None):
+            w.pause()
+            return self.show_watch(paused=True)
+        key = self.cam.source, f.shape, tuple(self.eng.orient)
+        if key != self.watch_key:
+            self.watch_key = key
+            w.restart()
+        w.limit = watch.read_limit(self.watch_box.get()) or w.limit      # the user can change it at any time
+        if w.look(f, time.monotonic()):
+            change = w.now
+            path = self.snap(done=lambda: self.say(f"{change:.0f} % changed. Saved {path.name}", secs=8))
+            if path is None:              # the folder is away. snap() told the user, so stop and leave its message
+                self.watch = None
+            else:
+                w.saved += 1
+        self.show_watch()
+
     def toggle_rec(self):
         """Start a video recording in the capture folder, or stop the one that runs (the V key).
 
@@ -4499,6 +4573,7 @@ class App:
         self.eng.lens = float(c["lens"])
         self.snap_var.set(c["snap"])
         self.alarm.set(f"{c['alarm']:g}")
+        self.watch_box.set(f"{c['watch_limit']:g}")
         self.line_up.set(c["line_up"])
         self.sync_line_up()
         self.unit.set(c["unit"] if c["unit"] in UNITS else "mm")
@@ -5171,7 +5246,7 @@ class App:
 
         Each run does, in order:
         1. Run the functions that worker threads put in uiq (results of file work, errors).
-        2. Advance a time-lapse and a focus stack, and keep the video overlay up to date.
+        2. Advance a time-lapse, a watch for changes and a focus stack, and keep the video overlay up to date.
         3. Draw the canvas when the engine has a new picture or something else changed.
         4. Every 0.2 s: the slower updates of slow_update().
         An error is logged and shown, and the next tick is always planned. One bad frame
@@ -5187,6 +5262,8 @@ class App:
                     break
             if self.lapse:
                 self.step_lapse()
+            if self.watch:
+                self.step_watch()
             if self.stack is not None:
                 self.step_stack()
             if self.stitch is not None:
@@ -5314,6 +5391,7 @@ class App:
         self.cfg.update(unit=self.unit.get(), cal=self.cal.get(), fmt=self.fmt.get(), burn=self.burn_var.get(),
                         clean=self.clean_var.get(), color=self.color.get(), snap=self.snap_var.get(),
                         line_up=self.line_up.get(), alarm=self.alarm_limit() or self.cfg["alarm"], lens=self.eng.lens,
+                        watch_limit=watch.read_limit(self.watch_box.get()) or self.cfg["watch_limit"],
                         show={k: v.get() for k, v in self.show.items()})
 
     def close(self):
