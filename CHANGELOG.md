@@ -1,7 +1,7 @@
 # Changelog
 
 All notable changes to Micro View are listed in this file.
-The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the version numbers follow [Semantic Versioning](https://semver.org/).
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The third digit of the version goes up when finished tickets go into `main`. The maintainer decides when the first or the second digit changes.
 
 ## [Unreleased]
 
