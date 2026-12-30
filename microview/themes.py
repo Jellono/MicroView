@@ -106,6 +106,11 @@ def is_dark(name):
     return THEMES[resolve(name)][1]
 
 
+def bgr(colour):
+    """Return a colour such as "#35c2a1" as (blue, green, red), the order of a picture in memory."""
+    return int(colour[5:7], 16), int(colour[3:5], 16), int(colour[1:3], 16)
+
+
 def title_bar(window, name):
     """Give the title bar of a Tk window the colours of the theme. Does nothing where Windows cannot do it.
 
