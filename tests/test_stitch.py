@@ -164,6 +164,49 @@ def test_the_preview_shows_where_the_view_is():
     assert stitch.Stitcher().preview() == (None, None) and stitch.Stitcher().result() is None
 
 
+def test_the_map_knows_its_empty_areas():
+    big = scene()
+    st = run(big, [(100, 100), (700, 100)])                 # a row: the full map has content
+    assert stitch.Stitcher().empty() is None
+    assert not st.empty(200).any()
+    st = run(big, [(100, 100), (700, 100), (700, 600)])     # a corner: the area below the row is empty
+    small, _ = st.preview(200)
+    empty = st.empty(200)
+    assert empty.shape == small.shape[:2]
+    h, w = empty.shape
+    assert empty[h - 5, 5] and not empty[5, 5] and not empty[h - 5, w - 5]
+
+
+def test_a_small_hole_stays_on_the_map():
+    st = run(scene(), [(100, 100), (700, 100)])
+    x, y, w, h = st.bounds
+    st.mask[y + 200:y + 215, x + 400:x + 415] = 0           # 15 pixels wide: less than 3 pixels of the map
+    assert st.empty(200).any()
+
+
+def test_empty_areas_get_stripes_and_a_line_that_moves():
+    back, stripe, light, dark = (10, 20, 30), (40, 50, 60), (250, 250, 250), (0, 0, 0)
+    small = np.full((60, 80, 3), 128, np.uint8)
+    empty = np.zeros((60, 80), bool)
+    assert stitch.show_empty(small, empty, 0, back, stripe, light, dark) is small
+    empty[20:40, 30:60] = True                               # a hole
+    out = stitch.show_empty(small, empty, 0, back, stripe, light, dark)
+    assert (out[~empty] == 128).all() and (small == 128).all()          # content and the input are not changed
+    inner = {tuple(c) for c in out[24:36, 34:56].reshape(-1, 3)}
+    assert inner == {back, stripe}
+    edge = {tuple(c) for c in out[20, 30:60]}
+    assert edge == {light, dark}
+    later = stitch.show_empty(small, empty, 1, back, stripe, light, dark)
+    assert (later[20, 30:60] != out[20, 30:60]).any()                   # the line moved
+    assert (later[24:36, 34:56] == out[24:36, 34:56]).all()             # the stripes did not
+    # An empty area at the border of the picture has a line only where it touches content.
+    empty = np.zeros((60, 80), bool)
+    empty[:, 50:] = True
+    out = stitch.show_empty(small, empty, 0, back, stripe, light, dark)
+    assert {tuple(c) for c in out[:, 50]} == {light, dark}
+    assert {tuple(c) for c in out[:, 79]} == {back, stripe}
+
+
 # ------------------------------------------------------------ a hand that does not move evenly
 def sharp(img):
     """Return the mean strength of the fine detail of a picture."""

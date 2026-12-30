@@ -1092,6 +1092,8 @@ def safe_name(s):
 # The hints of live stitching: state of the Stitcher -> (level, the short hint above the
 # picture, the sentence for the status line). The level gives the colour: "go" all is good,
 # "wait" the user must wait or slow down, "stop" the position is lost.
+STITCH_MAP = 300               # the longer side of the map of the stitched picture, in pixels
+STITCH_ANT_SPEED = 10          # the dashed line around the empty areas of the map moves so many pixels in a second
 STITCH_HINT_SECS = 0.7            # a hint stays at least this long, so the user can read it
 # The hint when the picture has used most of its largest size and the position is known.
 STITCH_ALMOST_FULL = ("wait", "Almost full. Finish soon.",
@@ -3953,7 +3955,7 @@ class App:
         if self.stitch is None:
             if self.eng.still is not None or not self.cam.connected:
                 return self.say("Stitching needs the live picture", True)
-            self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None)
+            self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None, small=None, empty=None)
             self.stitch_btn.config(text="Finish stitching", style="Rec.TButton")
             return
         s, self.stitch = self.stitch, None
@@ -3996,10 +3998,15 @@ class App:
         if state == stitch_module.FULL:
             return self.toggle_stitch(full=True)
         if state == stitch_module.ADDED or s["map"] is None:
-            small, view = st.preview()
-            s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
+            s["small"], view = st.preview(STITCH_MAP)
+            s["empty"] = st.empty(STITCH_MAP)
         else:
-            view = st.preview_view()
+            view = st.preview_view(STITCH_MAP)
+        # The map is made again for each frame, because the dashed line around the empty
+        # areas moves. The picture is small, so this takes about one millisecond.
+        marked = stitch_module.show_empty(s["small"], s["empty"], time.time() * STITCH_ANT_SPEED,
+                                          themes.bgr(STAGE), themes.bgr(EDGE), themes.bgr(FG), themes.bgr(STAGE))
+        s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(marked, cv2.COLOR_BGR2RGB)))
         s["view"] = view
         # The hint. A state can last for one frame only, and a hint that changes each frame
         # cannot be read. So a hint stays for STITCH_HINT_SECS, except when a piece goes in:
@@ -4018,7 +4025,8 @@ class App:
     def draw_stitch_map(self):
         """Draw the small map of the mosaic in the top right corner of the canvas. render() calls this.
 
-        The map shows what is stitched so far. The frame on it is the current view. Above the
+        The map shows what is stitched so far. Its empty areas have stripes and a moving
+        dashed line at their edge, see stitch.show_empty(). The frame on it is the current view. Above the
         picture is the hint: what the user must do now. The hint and the frame have one
         colour: the colour of the main action when all is good, the warning colour when the
         user must wait or slow down, and the danger colour when the position is lost.

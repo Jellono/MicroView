@@ -53,6 +53,9 @@ START, OK, ADDED, LOST, FULL = "start", "ok", "added", "lost", "full"
 FOCUS, TOO_FAST, UNSURE, TURNED, HEIGHT = "focus", "fast", "unsure", "turned", "height"
 
 MAX_PIXELS = 120_000_000       # the largest mosaic, with its spare edge. 120 megapixels use about 480 MB of memory
+HOLE = 0.25                    # a pixel of the map is empty when this part of its mosaic pixels is empty
+STRIPE = 6                     # the width of a stripe in the empty areas of the map, in pixels
+ANT = 4                        # the length of a dash of the moving line on the map, in pixels
 NEAR_FULL = 0.85               # from this part of the largest size, the user gets a warning
 SMALL = 320                    # the width of the grey copies that give the position
 STEP = 0.18                    # paste a frame when it moved this part of the frame size from the key frame
@@ -743,3 +746,47 @@ class Stitcher:
         small = cv2.resize(self.canvas[y:y + h, x:x + w], (max(1, round(w * s)), max(1, round(h * s))),
                            interpolation=cv2.INTER_AREA)
         return small, self.preview_view(longest)
+
+    def empty(self, longest=220):
+        """Return where the preview picture has no content: an array of True and False, or None.
+
+        The array has the size of the picture that preview() gives for the same "longest".
+        True is an area that the microscope did not see: the area around the pieces, or a
+        hole between them. A pixel of the preview is many pixels of the mosaic. It counts as
+        empty when HOLE of them are empty, so a small hole does not go away in the small copy.
+        """
+        if self.canvas is None:
+            return None
+        x, y, w, h = self.bounds
+        s = longest / max(w, h)
+        gaps = cv2.resize(255 - self.mask[y:y + h, x:x + w], (max(1, round(w * s)), max(1, round(h * s))),
+                          interpolation=cv2.INTER_AREA)
+        return gaps >= 255 * HOLE
+
+
+def show_empty(small, empty, step, back, stripe, light, dark):
+    """Return the map picture with its empty areas marked. The app shows this picture while stitching runs.
+
+    small   the preview picture of the mosaic (BGR), from Stitcher.preview().
+    empty   where that picture has no content, from Stitcher.empty().
+    step    a number that goes up with the time. It moves the dashed line by one pixel for each step.
+    back, stripe, light, dark   colours as (blue, green, red).
+    An empty area is black in the mosaic, and a dark part of the object is also black. So the
+    empty areas get diagonal stripes in "back" and "stripe", which no object has. Along each
+    edge between content and an empty area runs a line of dashes in "light" and "dark" that
+    moves ("marching ants"). One of the two colours is visible on each background. The line
+    is one pixel wide and lies on the empty side, so it hides no content.
+    A picture without an empty area comes back as it is.
+    """
+    if not empty.any():
+        return small
+    out = small.copy()
+    ys, xs = np.indices(empty.shape)
+    bands = ((xs + ys) // STRIPE) % 2 == 0
+    out[empty & bands], out[empty & ~bands] = back, stripe
+    # The edge: the empty pixels that touch content. The border of the picture is not an edge.
+    near = cv2.dilate((~empty).astype(np.uint8), np.ones((3, 3), np.uint8)) > 0
+    edge = empty & near
+    dash = ((xs + ys + int(step)) // ANT) % 2 == 0
+    out[edge & dash], out[edge & ~dash] = light, dark
+    return out

@@ -449,9 +449,10 @@ The microscope sees only a few millimetres. Stitching joins many views into one 
 3. Slide the part slowly, or move the microscope slowly across the part.
 4. Read the hint above the picture. It tells you what to do now.
 5. Look at the map in the top right corner of the picture. It shows the area you have so far, and a frame for the current view.
-6. Cover the full area that you want. You can go left, right, up and down in any order.
-7. Click **Finish stitching**.
-8. Press <kbd>S</kbd> to save the large picture.
+6. Look for areas with stripes on the map. Those areas are empty: the microscope did not see them. A dashed line moves along each edge of an empty area. Move the view to a striped area to fill it.
+7. Cover the full area that you want. You can go left, right, up and down in any order.
+8. Click **Finish stitching**.
+9. Press <kbd>S</kbd> to save the large picture.
 
 ![Stitching in progress, with the map in the corner](img/stitching.jpg)
 
