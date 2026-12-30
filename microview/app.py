@@ -89,6 +89,7 @@ from . import help as help_module
 from . import single
 from . import stitch as stitch_module
 from . import update as update_module
+from . import websearch
 from .help import Help
 from .stitch import Stitcher
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
@@ -112,7 +113,7 @@ UNITS = {"mm": 1.0, "µm": 0.001, "in": 25.4, "mil": 0.0254}
 REC_FPS = 25                              # frame rate of recorded videos
 # Settings that belong to this computer. All other settings travel with an open project.
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
-              "microscope", "controls", "camera_names", "no_effect")
+              "microscope", "controls", "camera_names", "no_effect", "search_engine")
 log = logging.getLogger("microscope")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
@@ -1089,6 +1090,31 @@ def safe_name(s):
 
 
 # ------------------------------------------------------------ worker threads
+# The hints of live stitching: state of the Stitcher -> (level, the short hint above the
+# picture, the sentence for the status line). The level gives the colour: "go" all is good,
+# "wait" the user must wait or slow down, "stop" the position is lost.
+STITCH_MAP = 300               # the longer side of the map of the stitched picture, in pixels
+STITCH_ANT_SPEED = 10          # the dashed line around the empty areas of the map moves so many pixels in a second
+STITCH_HINT_SECS = 0.7            # a hint stays at least this long, so the user can read it
+# The hint when the picture has used most of its largest size and the position is known.
+STITCH_ALMOST_FULL = ("wait", "Almost full. Finish soon.",
+                      "The picture is almost at its largest size. Click Finish stitching soon.")
+STITCH_HINTS = {
+    stitch_module.OK: ("go", "Good. Move on.", "Slide the part slowly."),
+    stitch_module.ADDED: ("go", "Good. Move on.", "Slide the part slowly."),
+    stitch_module.TOO_FAST: ("wait", "Too fast. Slow down.", "The part moves too fast. Slide it more slowly."),
+    stitch_module.FOCUS: ("wait", "Wait for focus.", "The picture is not sharp yet. Hold the part still."),
+    stitch_module.UNSURE: ("wait", "No sure match. Move back a little.",
+                           "The new piece does not fit surely. Move back until the view overlaps the map."),
+    stitch_module.TURNED: ("wait", "Turned too far. Turn back.",
+                           "The view is turned by more than 25 degrees. Turn it back."),
+    stitch_module.HEIGHT: ("wait", "Height changed. Go back to it.",
+                           "The microscope is much higher or lower than at the start. Go back to the first height."),
+    stitch_module.LOST: ("stop", "Position lost. Move back to the map.",
+                         "Position lost. Move the part back to an area that is on the map."),
+}
+
+
 class Camera(threading.Thread):
     """Owns the capture device; reconnects by itself after unplugging or a mode change.
 
@@ -1741,6 +1767,7 @@ class App:
         self.focus_peak = 1.0
         self.lapse = self.stack = None
         self.stitch = None                # the running live stitching, see toggle_stitch()
+        self.joining = None               # while the app joins the pieces at the finish: the text for the user
         self.timer_left, self.rec_path = 0, None
         self.msg_until, self.closing, self.is_full = 0, False, False
         self.thumbs = []
@@ -1805,6 +1832,7 @@ class App:
             no_effect     the controls that do not change the picture: camera_id() -> [names], see Camera._usable().
                           The older setting "control_test" can hold wrong results, so the app ignores it (#21).
             line_up       move and turn the picture to fit the reference (Compare tab)
+            search_engine the web page that "Search the web" opens, a key of websearch.ENGINES
         """
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
@@ -1812,7 +1840,7 @@ class App:
                    show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
-                   controls={}, camera_names={}, no_effect={})
+                   controls={}, camera_names={}, no_effect={}, search_engine=websearch.DEFAULT)
         try:
             merge_settings(cfg, json.loads(SETTINGS_FILE.read_text("utf-8")))
         except FileNotFoundError:
@@ -2255,13 +2283,20 @@ class App:
         self.stitch_btn.pack(fill="x", pady=3)
 
     def tab_inspect(self, f):
-        """Fill the Inspect tab in the frame f: part name, notes, the three result buttons and the report."""
+        """Fill the Inspect tab in the frame f: part name, web search, notes, the three result buttons and the report."""
         self.head(f, "Part")
         self.part = tk.StringVar()
         e = ttk.Entry(f, textvariable=self.part)
         e.pack(fill="x")
         self.helper.tip(e, "part")
         self.row(f, ("Read code from picture", self.read_code))
+        self.head(f, "Web search")
+        wf = ttk.Frame(f)
+        wf.pack(fill="x")
+        self.engine = tk.StringVar(value=websearch.engine(self.cfg["search_engine"]))
+        self.combo(wf, self.engine, list(websearch.ENGINES), lambda: self.cfg.update(search_engine=self.engine.get()),
+                   "search_engine", width=9).pack(side="left", padx=(0, 4))
+        self.button(wf, "Search the web", self.web_search).pack(side="left", fill="x", expand=True)
         self.head(f, "Notes")
         self.note = tk.Text(f, height=5, bg=FIELD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                             font=("Segoe UI", 9))
@@ -3521,6 +3556,30 @@ class App:
         self.root.clipboard_append("\n".join(rows))
         self.say(f"Copied {len(rows)} value(s)")
 
+    def web_search(self):
+        """Copy the picture to the clipboard and open the page of the chosen search engine.
+
+        The picture is the one in view, with the image adjustments and without marks: a mark
+        would change what the search finds. The app sends nothing. The user pastes the picture
+        on the page, and the status line tells how. When the copy fails, background() shows
+        why, and the page does not open.
+        """
+        img = self.eng.out
+        if img is None or (self.eng.still is None and not self.cam.connected):
+            return self.say("No picture to search for", True)
+        name = websearch.engine(self.engine.get())
+        page, hint = websearch.ENGINES[name]
+        window = self.root.winfo_id()     # asked here: only the UI thread can use widgets
+
+        def copied(_):
+            """UI thread, after the copy: open the page and tell the user what to do there."""
+            try:
+                paths.open_path(page)
+            except OSError as e:
+                return self.say(f"The picture is copied, but {name} did not open: {e}", True, 10)
+            self.say(f"Picture copied. On the {name} page: {hint}", secs=30)
+        self.background(lambda: websearch.copy(websearch.small(img), window), copied)
+
     def finish_cal(self, px):
         """Finish a calibration: ask for the real length of the line the user dragged.
 
@@ -3916,20 +3975,28 @@ class App:
         if len(frames) >= 40:
             self.toggle_stack()
 
-    def toggle_stitch(self):
+    def toggle_stitch(self, full=False):
         """Start live stitching, or finish it and show the large picture.
+
+        full  True when stitching finishes by itself because the picture has its largest
+              size. The message then says so, or the user thinks that stitching failed.
 
         Start: self.stitch holds the Stitcher, the last frame it got and the small map for
         the corner of the canvas. step_stitch() then gives it each new camera frame while
         the user slides the part.
-        Finish: the mosaic gets the adjustments on the file-work thread, like a live frame
-        but without focus peaking. The result is shown as a still picture and is not saved
-        yet. Its scale is the scale of the live picture, so measurements on it are valid.
+        Finish: the file-work thread lines up all pieces (see Stitcher.finish) and gives the
+        picture the adjustments, like a live frame but without focus peaking. That takes some
+        seconds. Until it ends, self.joining has the text for the user, which shows above the
+        picture and on the button, and the button is locked: a second click would start a new
+        run, and the finished picture would then cancel it. The result is shown as a still
+        picture and is not saved yet. Its scale is the scale of the live picture, so measurements on it are valid.
         """
+        if self.joining is not None:
+            return self.say("The app still joins the pieces. Wait until the large picture shows", True)
         if self.stitch is None:
             if self.eng.still is not None or not self.cam.connected:
                 return self.say("Stitching needs the live picture", True)
-            self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None)
+            self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None, small=None, empty=None)
             self.stitch_btn.config(text="Finish stitching", style="Rec.TButton")
             return
         s, self.stitch = self.stitch, None
@@ -3939,13 +4006,39 @@ class App:
         if st.pieces < 2:
             return self.say("Nothing to stitch: the part did not move", True)
         adj, mmpp = {**self.eng.adj, "peaking": False}, self.mmpp()
-        self.say(f"Joining {st.pieces} pieces…", secs=120)
+        self.show_joining(0)
+        shown = [0]
+
+        def progress(part):
+            """File-work thread: show how much of the work is done, in steps of 5 %."""
+            step = int(part * 20) * 5
+            if step > shown[0]:
+                shown[0] = step
+                self.uiq.put(lambda: self.show_joining(step))
+
+        def work():
+            """File-work thread: join the pieces. The button is free again at the end, also after an error."""
+            try:
+                return adjust(st.finish(progress), adj)
+            finally:
+                self.uiq.put(lambda: self.show_joining(None))
 
         def done(img):
             """UI thread: show the large picture, with the scale that was in use at the finish."""
             self.show_still(img, mmpp, "Stitched picture (not saved yet)")
-            self.say(f"Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.", secs=10)
-        self.background(lambda: adjust(st.result(), adj), done)
+            why = "The picture reached its largest size, so stitching finished. " if full else ""
+            self.say(f"{why}Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.",
+                     full, secs=30 if full else 10)
+        self.background(work, done)
+
+    def show_joining(self, percent):
+        """Show how far the joining of the pieces is, and lock the stitch button. None: it is done."""
+        self.joining = None if percent is None else f"Joining the pieces… {percent} %"
+        self.stitch_btn.config(text=self.joining or "Start stitching")
+        self.stitch_btn.state(["!disabled" if self.joining is None else "disabled"])
+        if self.joining:
+            self.say(f"{self.joining} Wait until the large picture shows.", secs=120)
+        self.mark_dirty()
 
     def step_stitch(self):
         """Give the newest camera frame to the running stitching. tick() calls this while it runs.
@@ -3968,38 +4061,61 @@ class App:
             self.mark_dirty()
             return self.say("Stitching cancelled: the picture size changed", True)
         if state == stitch_module.FULL:
-            self.say("The stitched picture has reached its largest size", True)
-            return self.toggle_stitch()
+            return self.toggle_stitch(full=True)
         if state == stitch_module.ADDED or s["map"] is None:
-            small, view = st.preview()
-            s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
+            s["small"], view = st.preview(STITCH_MAP)
+            s["empty"] = st.empty(STITCH_MAP)
         else:
-            view = st.preview_view()
-        s["view"], s["lost"] = view, state == stitch_module.LOST
+            view = st.preview_view(STITCH_MAP)
+        # The map is made again for each frame, because the dashed line around the empty
+        # areas moves. The picture is small, so this takes about one millisecond.
+        marked = stitch_module.show_empty(s["small"], s["empty"], time.time() * STITCH_ANT_SPEED,
+                                          themes.bgr(STAGE), themes.bgr(EDGE), themes.bgr(FG), themes.bgr(STAGE))
+        s["map"] = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(marked, cv2.COLOR_BGR2RGB)))
+        s["view"] = view
+        # The hint. A state can last for one frame only, and a hint that changes each frame
+        # cannot be read. So a hint stays for STITCH_HINT_SECS, except when a piece goes in:
+        # the user must see that at once.
+        now = time.time()
+        if state == stitch_module.ADDED or state != s.get("state") and now - s.get("since", 0) >= STITCH_HINT_SECS:
+            s["state"], s["since"] = state, now
+        level, short, text = STITCH_HINTS.get(s["state"], STITCH_HINTS[stitch_module.OK])
+        if level == "go" and st.nearly_full():
+            level, short, text = STITCH_ALMOST_FULL
+        s["hint"] = level, short
         w, h = st.extent()
-        if state == stitch_module.LOST:
-            self.say("Stitching: position lost. Move the part back to the red frame on the map.", True, secs=2)
-        else:
-            self.say(f"Stitching: {st.pieces} pieces, {w} x {h} pixels. Slide the part slowly.", secs=2)
+        self.say(f"Stitching: {st.pieces} pieces, {w} x {h} pixels. {text}", level != "go", secs=2)
         self.dirty = True
 
     def draw_stitch_map(self):
         """Draw the small map of the mosaic in the top right corner of the canvas. render() calls this.
 
-        The map shows what is stitched so far. The frame on it is the current view: in the
-        accent colour when the position is known, red when it is lost. The items have the
-        tag "ov", so render() removes them with the marks.
+        The map shows what is stitched so far. Its empty areas have stripes and a moving
+        dashed line at their edge, see stitch.show_empty(). The frame on it is the current view. Above the
+        picture is the hint: what the user must do now. The hint and the frame have one
+        colour: the colour of the main action when all is good, the warning colour when the
+        user must wait or slow down, and the danger colour when the position is lost.
+        The items have the tag "ov", so render() removes them with the marks.
         """
         s = self.stitch
-        if not s or s["map"] is None:
+        if self.joining is None and (not s or s["map"] is None):
             return
+        level, short = ("wait", self.joining) if self.joining else s.get("hint", ("go", ""))
+        colour, ink = {"go": (GO, GO_TEXT), "wait": (WARN, STAGE), "stop": (DANGER, DANGER_TEXT)}[level]
+        if short:
+            mid = self.cv.winfo_width() // 2
+            label = self.cv.create_text(mid, 30, text=short, fill=ink, font=("Segoe UI Semibold", 16), tags="ov")
+            x0, y0, x1, y1 = self.cv.bbox(label)
+            self.cv.tag_lower(self.cv.create_rectangle(x0 - 16, y0 - 7, x1 + 16, y1 + 7, fill=colour, outline=EDGE,
+                                                       tags="ov"), label)
+        if self.joining:
+            return                            # stitching is over: there is no map
         mw, mh = s["map"].width(), s["map"].height()
         x, y = self.cv.winfo_width() - mw - 12, 12
         self.cv.create_rectangle(x - 3, y - 3, x + mw + 3, y + mh + 3, fill=STAGE, outline=EDGE, tags="ov")
         self.cv.create_image(x, y, image=s["map"], anchor="nw", tags="ov")
         x0, y0, x1, y1 = (max(0, min(lim, v)) for v, lim in zip(s["view"], (mw, mh, mw, mh)))
-        self.cv.create_rectangle(x + x0, y + y0, x + x1, y + y1, width=2, tags="ov",
-                                 outline=DANGER if s.get("lost") else ACC)
+        self.cv.create_rectangle(x + x0, y + y0, x + x1, y + y1, width=2, tags="ov", outline=colour)
 
     # ---- folder, gallery, inspections
     def pick_folder(self):
@@ -4324,7 +4440,7 @@ class App:
         under the running capture.
         """
         return (self.eng.writer is not None or bool(self.lapse) or self.stack is not None
-                or self.stitch is not None)
+                or self.stitch is not None or self.joining is not None)
 
     def new_menu(self, parent=None):
         """Return an empty pop-up menu in the colours of the app."""
@@ -4561,7 +4677,7 @@ class App:
             clean = False                             # keep the work folder: it may hold files not stored yet
         proj.close(clear=clean)
         keep = {k: self.cfg[k] for k in ("geometry", "toured", "recent", "microscope", "controls", "camera_names",
-                                         "no_effect")}
+                                         "no_effect", "search_engine")}
         base, self.project, self.base_cfg = self.base_cfg, None, None
         self.discard = self.unsaved = False
         self.cfg.clear()
@@ -5554,6 +5670,7 @@ def self_test(report=None):
         st = Stitcher()
         for x in range(0, 120, 8):
             st.add(np.roll(frame, -x, axis=1))
+        st.finish()
         adjust(frame, dict(DEFAULT_ADJ))
         sqlite3.connect(":memory:").execute("select 1").fetchone()
         import ssl                        # the update check needs it, and a packed program can lack it

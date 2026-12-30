@@ -56,11 +56,14 @@ python -m microview
 | `microview/calibration.py` | Calibration grid PDFs |
 | `microview/analysis.py` | Image analysis: edge snap, object count, lens correction, code reader, difference, PDF report |
 | `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
+| `microview/lineup.py` | The final line-up of stitching: moves all pieces together until they fit best |
 | `packaging/` | The Windows installer: `microview.spec` (PyInstaller) and `installer.iss` (Inno Setup) |
+| `microview/websearch.py` | The web search: the list of search engines, and the copy of a picture to the clipboard |
 | `microview/themes.py` | The colour themes. A new theme is one more entry in `THEMES` |
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/` | The user manual, the guide that F1 opens, and their pictures |
 | `tools/make_wiki.py` | Builds the wiki pages |
+| `tools/stitch_sim.py` | Simulates a microscope in the hand and measures stitching: the error of each piece in pixels, the sharpness and the time |
 | `tests/` | Automated tests |
 
 When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.

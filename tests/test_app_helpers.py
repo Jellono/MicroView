@@ -51,3 +51,16 @@ def test_new_settings_put_captures_and_projects_in_the_user_folders(tmp_path, mo
     assert cfg["folder"] == str(paths.default_captures())
     assert cfg["projects"] == str(paths.default_projects())
     assert paths.PROGRAM_DIR not in app.Path(cfg["folder"]).parents
+
+
+def test_each_state_of_stitching_has_a_hint():
+    # The window shows a hint for each state in which stitching continues. A state without a
+    # hint would show the hint "Good", also when nothing is pasted.
+    from microview import stitch
+    states = (stitch.OK, stitch.ADDED, stitch.TOO_FAST, stitch.FOCUS, stitch.UNSURE, stitch.TURNED, stitch.HEIGHT,
+              stitch.LOST)
+    assert set(app.STITCH_HINTS) == set(states)
+    for level, short, text in app.STITCH_HINTS.values():
+        assert level in ("go", "wait", "stop") and short.endswith(".") and text.endswith(".")
+        assert len(short) <= 40                      # it must fit above a small picture
+

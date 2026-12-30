@@ -731,7 +731,9 @@ TIPS = {
     "Show height map": ("Height map", "After a focus stack: shows which areas of the part are high (red) and which "
                         "are low (blue).", None),
     "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
-                        "then finish. The map in the corner shows what you have so far.", None),
+                        "then finish. The hint above the picture tells you what to do: move on, slow down, wait for the "
+                        "focus, or move back. A piece goes in only when it is sharp and fits surely. At the "
+                        "finish the app fits all pieces together, which takes some seconds.", None),
 
     "Snap to edges": ("Snap to edges", "The ends of a Distance jump to the nearest sharp edge along the line. Two "
                       "people then get the same result.", None),
@@ -751,6 +753,10 @@ TIPS = {
     "alarm": ("Difference alarm", "With a reference set, the app measures how much of the picture differs from it. "
               "Above this limit the value turns red, and the result log gets a note. For a small part, use an area.", None),
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
+    "search_engine": ("Search engine", "The web page that Search the web opens. The app remembers your choice.", None),
+    "Search the web": ("Search the web", "Find out what you see. The app copies the picture without marks and opens the "
+                       "search page in your browser. Paste the picture there with Ctrl+V (Cmd+V on macOS). The app "
+                       "sends nothing: the picture goes to the search engine only when you paste it.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
     "PASS": ("PASS", "Logs a good part and saves its picture.", "pass"),
     "FAIL": ("FAIL", "Logs a bad part and saves its picture.", "pass"),
