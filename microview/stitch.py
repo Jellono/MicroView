@@ -87,7 +87,7 @@ RETRY = 3                      # frames to wait after fix() found no position, b
 FINE = 0.03                    # the last correction of a position is at most this part of the frame width
 FIND_AFTER = 3                 # after so many tries of fix() without a position, search the whole mosaic
 GAIN = (0.6, 1.6)              # the limits for the brightness correction of a frame
-PAUSE = 24                     # after a check of a view at rest: so many frames more before the next check
+PAUSE = 8                      # after a replacement at rest: so many frames more before the next check
 IMPROVE_EVERY = 8              # while the part does not move far: look each so many frames for a sharper picture
 IMPROVE_AREA = 0.1             # and paste it when it is sharper on this part of its area
 
@@ -680,7 +680,7 @@ class Stitcher:
             return self.state
         got = self.fix(frame, x, y)
         if got is None:
-            self.still = 0 if moved else -PAUSE
+            self.still = 0
             if moved:
                 self.wait = RETRY               # a view at rest must not delay the next piece
                 self.unsure += 1
@@ -703,10 +703,11 @@ class Stitcher:
             self.state = FULL
             return FULL
         ratio = self.paste(straight, x, y, only_better=not moved, valid=valid)
-        # After a check at rest the view waits longer for the next one, with or without a
-        # replacement. Each check stops the live picture for a moment, and the same place
-        # seldom gets sharper two times.
-        self.still = 0 if moved else -PAUSE
+        # After a replacement the view waits longer for the next check. Each check stops the
+        # live picture for a moment, and the same place seldom gets sharper two times at once.
+        # A check that replaced nothing does not wait longer: the autofocus can still be on
+        # its way, and the next frames can be the sharp ones.
+        self.still = 0 if moved or ratio is None else -PAUSE
         if ratio is None:
             return self.state
         b = self.box
