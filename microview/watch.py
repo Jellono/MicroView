@@ -60,6 +60,7 @@ class Watch:
     """
 
     def __init__(self, limit):
+        """limit is the change that gives a snapshot, in percent."""
         self.limit, self.now, self.saved = limit, 0.0, 0
         self.restart()
 

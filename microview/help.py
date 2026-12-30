@@ -36,13 +36,13 @@ import re
 import tempfile
 import tkinter as tk
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox
 
 import cv2
 import numpy as np
 from PIL import Image, ImageTk
 
-from . import __version__, paths
+from . import __version__, paths, themes
 
 def anchor(key):
     """Id of a control's entry in the guide.
@@ -57,12 +57,14 @@ def anchor(key):
 GUIDE = Path(__file__).resolve().parent.parent / "docs" / "guide.html"
 W, H = 260, 146                           # animation size
 MM = 0.1                                  # the sample board is 26 mm wide
-YELLOW = "#ffd23f"
+YELLOW = themes.MARKS[0]
 # Colours of the tip and tour cards: background, border, text, dim text and titles.
-CARD, EDGE, FG, DIM, ACC = "#1c2329", "#35c2a1", "#dfe7ec", "#a3b1bb", "#35c2a1"
-# The colour of a selected menu line and its text, and of the "do this now" line of a tour card.
+_FIRST = themes.colours(themes.DEFAULT)
+CARD, EDGE, FG, DIM, ACC = (_FIRST[k] for k in ("PANEL", "ACC", "FG", "DIM", "ACC"))
+# The colour of a selected menu line and its text. NOW is for the "do this now" line of a tip,
+# and for the frame that the tour puts around a control.
 # The app sets all of these again when the user chooses another theme (use_theme in app.py).
-GO, GO_TEXT, NOW = "#1d7f69", "#ffffff", YELLOW
+GO, GO_TEXT, NOW = _FIRST["GO"], _FIRST["GO_TEXT"], YELLOW
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
@@ -466,8 +468,7 @@ class Demos:
             marks = [{"type": "Distance", "pts": [(78, 56), (154, 56)]},
                      {"type": "Rectangle", "pts": [(178, 48), (226, 74)]}]
             if name == "colours":
-                cols = ("#ffd23f", "#ff5d5d", "#4de1ff", "#7dff6b", "#ffffff")
-                self.color, old = cols[int(t * 5) % 5], self.color
+                self.color, old = themes.MARKS[int(t * 5) % 5], self.color
                 im = self._marks(g, marks[:1])
                 self.color = old
                 return im
@@ -606,7 +607,9 @@ YELLOW_BGR = (63, 210, 255)               # the colour YELLOW in the blue, green
 # The animation is a name that Demos.frame() knows.
 # control -> (title, explanation, animation or None)
 TIPS = {
-    "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. Create, open, save or close a project here. File locations shows where the app keeps its files. Theme changes the colours of the app.", None),
+    "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. "
+                "Create, open, save or close a project here. File locations shows where the app keeps its files. "
+                "Theme changes the colours of the app.", None),
     "project_badge": ("Open project", "Green when a project is open. Click to see and manage its files.", None),
     "Snapshot": ("Snapshot  (S)", "Saves the picture you see now. Marks and the scale bar are included unless you turn "
                  "that off in the Capture tab.", "snap"),
@@ -622,8 +625,8 @@ TIPS = {
     "Mirror": ("Mirror  (H)", "Swaps left and right.", "Mirror"),
     "Flip": ("Flip", "Turns the picture upside down as a mirror image.", "Flip"),
     "Full screen": ("Full screen  (F11)", "Fills the screen with the picture. Press Esc to come back.", None),
-    "Help": ("Help  (F1)", "Opens the guide, the tours and the shortcut list. F1 jumps straight to help for whatever the "
-             "mouse is over.", None),
+    "Help": ("Help  (F1)", "Opens the guide, the tours and the shortcut list. F1 jumps straight to help for "
+             "whatever the mouse is over.", None),
     "Tour": ("Tour", "Shows every feature step by step. Run it again whenever you like.", "Distance"),
     "Picture tips": ("Picture tips", "Turns these pop-up tips on or off.", None),
     "update": ("Check version", "Asks GitHub if a newer Micro View is there. When one is, the button turns green and "
@@ -695,11 +698,12 @@ TIPS = {
     "device": ("Camera", "Auto finds the microscope that you used last, and the model that Micro View knows (USB ID "
                "349C:3601). If it finds neither, it asks you to choose a camera. It never opens a webcam "
                "that you did not choose.", None),
-    "Name camera…": ("Name camera", "Gives the connected camera a name that you know, for example Round microscope. The "
-                    "camera list and the messages then show this name. An empty name brings back the USB name.", None),
-    "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A larger "
-                   "size shows more detail, but it can be slower. Each calibration only works at the resolution it "
-                   "was made in.", None),
+    "Name camera…": ("Name camera", "Gives the connected camera a name that you know, for example Round microscope. "
+                    "The camera list and the messages then show this name. An empty name brings back the USB "
+                    "name.", None),
+    "resolution": ("Resolution", "Shows all the picture sizes that the connected camera has, the largest first. A "
+                   "larger size shows more detail, but it can be slower. Each calibration only works at the "
+                   "resolution it was made in.", None),
     "Camera controls…": ("Camera controls", "Opens the controls inside the camera: exposure, gain, white balance and "
                         "focus. You see only the ones that your camera has and that change its picture. They "
                         "change the picture before it is captured, so they can bring back detail in areas that are "
@@ -736,18 +740,19 @@ TIPS = {
     "Show height map": ("Height map", "After a focus stack: shows which areas of the part are high (red) and which "
                         "are low (blue).", None),
     "Start stitching": ("Stitching", "For a part larger than the view. Start, slide the part slowly below the lens, "
-                        "then finish. The hint above the picture tells you what to do: move on, slow down, wait for the "
-                        "focus, or move back. A piece goes in only when it is sharp and fits surely. At the "
+                        "then finish. The hint above the picture tells you what to do: move on, slow down, wait for "
+                        "the focus, or move back. A piece goes in only when it is sharp and fits surely. At the "
                         "finish the app fits all pieces together, which takes some seconds.", None),
 
     "Snap to edges": ("Snap to edges", "The ends of a Distance jump to the nearest sharp edge along the line. Two "
                       "people then get the same result.", None),
-    "nominal": ("Nominal size", "The size the part must have, in the unit you chose. Each new Distance then shows OK in "
-                "green or OUT in red. Leave it empty for no check.", None),
+    "nominal": ("Nominal size", "The size the part must have, in the unit you chose. Each new Distance then shows OK "
+                "in green or OUT in red. Leave it empty for no check.", None),
     "tolerance": ("Tolerance", "How far the size can be from the nominal size, plus or minus.", None),
     "Count objects": ("Count objects", "Finds the separate objects in the picture, such as particles or holes, and "
                       "outlines each one with its area. Copy values gives the list.", None),
-    "Save marks…": ("Save marks", "Saves the marks of this picture in a file, to use them again on the next part.", None),
+    "Save marks…": ("Save marks", "Saves the marks of this picture in a file, to use them again on the next "
+                    "part.", None),
     "Load marks…": ("Load marks", "Puts saved marks on this picture. Each mark measures this part again.", None),
     "Correct lens from grid": ("Lens correction", "A cheap lens bends straight lines near the edge. Show the printed "
                                "calibration grid, in focus, and click. The app then straightens the picture.", None),
@@ -756,11 +761,12 @@ TIPS = {
                                "box.", None),
     "Report as PDF": ("PDF report", "Makes the report as a PDF file with six parts on a page, and opens it.", None),
     "alarm": ("Difference alarm", "With a reference set, the app measures how much of the picture differs from it. "
-              "Above this limit the value turns red, and the result log gets a note. For a small part, use an area.", None),
+              "Above this limit the value turns red, and the result log gets a note. For a small part, use an "
+              "area.", None),
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
     "search_engine": ("Search engine", "The web page that Search the web opens. The app remembers your choice.", None),
-    "Search the web": ("Search the web", "Find out what you see. The app copies the picture without marks and opens the "
-                       "search page in your browser. Paste the picture there with Ctrl+V (Cmd+V on macOS). The app "
+    "Search the web": ("Search the web", "Find out what you see. The app copies the picture without marks and opens "
+                       "the search page in your browser. Paste the picture there with Ctrl+V (Cmd+V on macOS). The app "
                        "sends nothing: the picture goes to the search engine only when you paste it.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
     "PASS": ("PASS", "Logs a good part and saves its picture.", "pass"),
@@ -787,8 +793,8 @@ TIPS = {
     "Remove area": ("Remove an area",
         "Removes the area that is selected in the list.", None),
     "Clear": ("Clear the reference", "Switches comparing off.", None),
-    "compare_mode": ("Compare style", "Line the parts up in Split or Blend first. Highlight marks what differs in red. Difference and Blink make "
-                     "changes jump out.", "compare"),
+    "compare_mode": ("Compare style", "Line the parts up in Split or Blend first. Highlight marks what differs "
+                     "in red. Difference and Blink make changes jump out.", "compare"),
     "compare_pos": ("Compare amount", "Moves the split line, or sets how strong the blend or difference is.",
                     "cmp_pos"),
 }
@@ -800,33 +806,35 @@ TIPS = {
 # "Tour of the ... tab" in the Help menu plays only the steps with that tab number.
 # (tab number or None, control to point at, title, text, animation)
 TOUR = [
-    (None, "canvas", "Welcome to Micro View", "This tour shows you everything the app can do. Use Next or the arrow keys, "
-     "or press Esc to stop. You can keep using the app while it runs.", "Distance"),
+    (None, "canvas", "Welcome to Micro View", "This tour shows you everything the app can do. Use Next or the arrow "
+     "keys, or press Esc to stop. You can keep using the app while it runs.", "Distance"),
     (None, "canvas", "The live picture", "This is what the microscope sees. Turn the mouse wheel to zoom in on a spot, "
      "and drag with the right button to move around. Try it now.", "zoom"),
     (None, "focus_meter", "Get it sharp", "Turn the focus wheel on the microscope and watch this bar. When it stops "
      "getting longer, you're in focus.", "focus"),
-    (None, "Freeze", "Freeze", "Press Space to hold the picture still, and Space again to go live. Freezing first makes "
-     "measuring much easier.", "freeze"),
+    (None, "Freeze", "Freeze", "Press Space to hold the picture still, and Space again to go live. Freezing first "
+     "makes measuring much easier.", "freeze"),
     (None, "Snapshot", "Take a picture", "Press S to save what you see, with your measurements on it.", "snap"),
     (None, "gallery", "Your pictures", "Snapshots appear along the bottom. Click one to open it, and press L to return "
      "to the live view.", None),
     (None, "Record", "Record video", "Press V to start and again to stop.", "record"),
-    (None, "Rotate", "Turn the picture", "Rotate, Mirror and Flip help when the part is the wrong way round.", "Rotate"),
+    (None, "Rotate", "Turn the picture", "Rotate, Mirror and Flip help when the part is the wrong way round.",
+     "Rotate"),
     (0, "brightness", "Improve the picture", "These sliders change brightness, contrast and colour as you watch. "
      "Double-click a slider to reset it.", "contrast"),
     (0, "Pick white…", "Fix the colours", "If whites look tinted, click Pick white, then click something white in the "
      "picture.", "white"),
-    (0, "view_mode", "Other ways to look", "Try Negative, False colour or Edges to bring out faint markings and cracks.",
-     "modes"),
-    (0, "Focus peaking (sharp edges in red)", "Focus peaking", "Paints the sharp parts red, so you can see exactly what "
-     "is in focus.", "peaking"),
+    (0, "view_mode", "Other ways to look", "Try Negative, False colour or Edges to bring out faint markings and "
+     "cracks.", "modes"),
+    (0, "Focus peaking (sharp edges in red)", "Focus peaking", "Paints the sharp parts red, so you can see exactly "
+     "what is in focus.", "peaking"),
     (1, "Calibrate…", "Calibrate first", "To get real sizes, put a ruler under the lens. Click Calibrate, drag along a "
      "known length and type it in. Repeat this whenever the focus or stand height changes.", "calibrate"),
     (1, "Print calibration grid…", "No ruler? Print a grid", "Click here to print a page of 1 cm or 1 inch squares "
-     "with fine ticks. Print it at 100% and check it with a ruler. Then calibrate on it as you would on a ruler.", None),
-    (1, "Distance", "Measure a distance", "Pick Distance, hold the button on one edge and drag to the other. Hold Shift "
-     "for a straight line.", "Distance"),
+     "with fine ticks. Print it at 100% and check it with a ruler. Then calibrate on it as you would on a "
+     "ruler.", None),
+    (1, "Distance", "Measure a distance", "Pick Distance, hold the button on one edge and drag to the other. Hold "
+     "Shift for a straight line.", "Distance"),
     (1, "Circle", "Circles and boxes", "For a circle, start in the centre and drag to the edge. For a rectangle, drag "
      "corner to corner.", "Circle"),
     (1, "Angle", "Angles", "Click three points: one end, the corner, the other end.", "Angle"),
@@ -850,12 +858,13 @@ TOUR = [
      "view. Then swap in the part you want to check.", "reference"),
     (4, "compare_mode", "Spot the difference", "Split and Blend help you line the parts up. Difference and Blink show "
      "what changed.", "compare"),
-    (None, "Project", "Keep a job in a project", "A project is one file with your settings, calibrations, pictures and videos. Click Project to create or open one. The project you had open comes back when you start the "
-     "app, and the green badge at the top right shows its name.", None),
+    (None, "Project", "Keep a job in a project", "A project is one file with your settings, calibrations, "
+     "pictures and videos. Click Project to create or open one. The project you had open comes back when you start "
+     "the app, and the green badge at the top right shows its name.", None),
     (None, "Picture tips", "Picture tips", "Rest the mouse on any control for a tip like this, shown on your own live "
      "picture. Untick this box if you'd rather not see them.", "brightness"),
-    (None, "Help", "Help when you need it", "Press F1 at any time. The guide opens at whatever the mouse is over or the "
-     "tool you're using.", None),
+    (None, "Help", "Help when you need it", "Press F1 at any time. The guide opens at whatever the mouse is over or "
+     "the tool you're using.", None),
     (None, "Tour", "That's everything", "Click here to run this tour again.", None),
 ]
 
@@ -1166,7 +1175,7 @@ class Help:
         if tab is not None:
             self.app.side.select(tab)
         self.root.update_idletasks()
-        self.edges = [tk.Frame(self.root, bg=YELLOW) for _ in range(4)]
+        self.edges = [tk.Frame(self.root, bg=NOW) for _ in range(4)]
         self.card = tk.Frame(self.root, bg=EDGE)
         body = tk.Frame(self.card, bg=CARD, padx=14, pady=12)
         body.pack(padx=2, pady=2)
@@ -1220,8 +1229,9 @@ class Help:
         if t is self.app.cv:
             m = -b
         x0, y0, x1, y1 = x - m, y - m, x + w + m, y + h + m
-        for e, (ex, ey, ew, eh) in zip(self.edges, ((x0 - b, y0 - b, x1 - x0 + 2 * b, b), (x0 - b, y1, x1 - x0 + 2 * b, b),
-                                                    (x0 - b, y0, b, y1 - y0), (x1, y0, b, y1 - y0))):
+        sides = ((x0 - b, y0 - b, x1 - x0 + 2 * b, b), (x0 - b, y1, x1 - x0 + 2 * b, b),
+                 (x0 - b, y0, b, y1 - y0), (x1, y0, b, y1 - y0))
+        for e, (ex, ey, ew, eh) in zip(self.edges, sides):
             e.place(x=ex, y=ey, width=ew, height=eh)
             e.lift()
         # The place of the card: in the middle of the picture for a canvas step, to the left

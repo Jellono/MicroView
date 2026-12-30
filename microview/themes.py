@@ -17,6 +17,12 @@ import os
 DEFAULT = "Micro View"
 FOLLOW = "Follow Windows"
 
+# Colours that are the same in every theme, because they are drawn into pictures and reports.
+MARKS = ("#ffd23f", "#ff5d5d", "#4de1ff", "#7dff6b", "#ffffff")      # to choose for a mark. The first is the default.
+RESULTS = {"PASS": "#167a5f", "FAIL": "#b3262f", "CHECK": "#8a6100"}   # the result of a part in a report
+# A report: the page, the text, less important text, the lines, and the box of a missing picture.
+REPORT_PAGE, REPORT_TEXT, REPORT_DIM, REPORT_LINE, REPORT_EMPTY = "#ffffff", "#1b2328", "#4a5a64", "#cfd8dd", "#eef2f4"
+
 # The colour names, in the order of the values in THEMES:
 #   BG          behind everything: the window and the strip of recent pictures
 #   PANEL       the toolbar, the tabs and the dialogs
@@ -103,6 +109,7 @@ def colours(name):
 
 
 def is_dark(name):
+    """True when a theme is dark. name is a theme name or FOLLOW."""
     return THEMES[resolve(name)][1]
 
 
@@ -125,10 +132,12 @@ def title_bar(window, name):
         dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
 
         def put(attribute, value):
+            """Set one attribute of the title bar to a whole number."""
             value = ctypes.c_int(value)
             dwm(hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value))
 
         def bgr(colour):
+            """Return a colour such as "#35c2a1" as the number that Windows wants."""
             return int(colour[5:7] + colour[3:5] + colour[1:3], 16)
 
         put(20, 1 if is_dark(name) else 0)            # DWMWA_USE_IMMERSIVE_DARK_MODE

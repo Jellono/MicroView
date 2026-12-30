@@ -190,11 +190,13 @@ def walk_cameras(visit):
         _fields_ = [("b", ctypes.c_ubyte * 16)]
 
     def guid(s):
+        """Return a COM id, given as text without braces, as a GUID."""
         g = GUID()
         ole.CLSIDFromString(ctypes.c_wchar_p("{" + s + "}"), ctypes.byref(g))
         return g
 
     def call(obj, slot, types, *args):
+        """Call the method number slot of a COM object. types are the types of args. Returns the HRESULT."""
         table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(P))).contents
         return ctypes.WINFUNCTYPE(HR, P, *types)(table[slot])(obj, *args)
 
@@ -369,6 +371,7 @@ def camera_sizes(index):
                     ("unk", P), ("size", U), ("form", P)]
 
     def visit(i, mon, call, guid):
+        """walk_cameras() calls this for each camera. Return the sizes of the camera with the number index."""
         found = set()
         if i != index:
             return found
@@ -452,6 +455,7 @@ def best_size(wanted, sizes):
         return wanted
 
     def area(s):
+        """Return the number of pixels of a size such as "1920x1080"."""
         w, h = map(int, s.split("x"))
         return w * h
     smaller = [s for s in sizes if area(s) <= area(wanted)]
@@ -952,11 +956,11 @@ def render_overlay(size, items):
             elif k == "cap":
                 d.line(cap_ends(pr[1], pr[2], lw * 5), fill=col, width=lw)
             elif k == "arrow":
-                l, r = arrow_head(pr[1], pr[2], lw * 9)
+                left, right = arrow_head(pr[1], pr[2], lw * 9)
                 d.line([pr[1], pr[2]], fill=col, width=lw)
-                d.polygon([pr[2], l, r], fill=col)
+                d.polygon([pr[2], left, right], fill=col)
             else:
-                d.line(pr[1], fill="#5f7f8f" if k == "grid" else col,
+                d.line(pr[1], fill=GRID_COLOUR if k == "grid" else col,
                        width={"grid": 1, "bar": lw * 3}.get(k, lw))
     # Labels last, so lines never cross them. A label that moved gets a thin line to its place.
     found = [d.multiline_textbbox(pr[1], pr[2], font=font, anchor="mm", align="center") for _, pr in texts]
@@ -1226,6 +1230,7 @@ class Camera(threading.Thread):
         dead = self.tested.get(ident)
         if not isinstance(dead, list):
             def look():
+                """Return the mean colour of the picture now. controls.without_effect() calls this after a change."""
                 used.append(1)
                 # The camera needs some frames for a change. Then take the mean of 3 frames,
                 # of every 8th pixel of every 8th row.
@@ -1507,7 +1512,8 @@ class Engine(threading.Thread):
             self.pos = self.aligner[1].find(img) if line_up else None
             self.match = self.pos is not None if line_up else None
             if self.match is False:
-                self.diff, self.found, self.place = None, [(a, analysis.AreaResult(None, False, "not checked")) for a in areas], None
+                self.diff = self.place = None
+                self.found = [(a, analysis.AreaResult(None, False, "not checked")) for a in areas]
         if self.match is False:
             return img, None
         moved, valid, comparing = img, None, self.cmp_mode != "Off"
@@ -1640,7 +1646,11 @@ class Engine(threading.Thread):
 # These are the values of the default theme. use_theme() sets them again for another theme.
 # The colour of the guides (scale bar, crosshair, grid). It is drawn into saved pictures,
 # so it is the same in every theme.
-GUIDE_COLOUR = "#35c2a1"
+GUIDE_COLOUR, GRID_COLOUR = "#35c2a1", "#5f7f8f"
+LABEL_BACK = "#101418"                    # behind the text of a mark on the canvas, so it can be read on any picture
+FLASH = "#ffffff"                         # the canvas for a moment after a snapshot
+HALF_SHARP = "#d9a441"                    # the focus meter between sharp (ACC) and not sharp (DANGER)
+HIST_COLOURS = "#4b8dff", "#49c96d", "#ff6161"      # the lines of the histogram: blue, green, red
 (BG, PANEL, FIELD, STAGE, EDGE, FG, DIM, OFF, ACC, BTN, BTN_HOVER, SLIDER, GO, GO_HOVER, GO_TEXT,
  DANGER, DANGER_HOVER, DANGER_TEXT, WARN, MENU) = themes.THEMES[themes.DEFAULT][2]
 
@@ -1840,7 +1850,7 @@ class App:
         cfg = dict(device=AUTO, res=RESOLUTIONS[0], adj=dict(DEFAULT_ADJ), orient=[0, False], unit="mm",
                    cals={}, cal="", folder=str(paths.default_captures()), projects=str(paths.default_projects()),
                    fmt="png", burn=True, clean=False,
-                   show=dict(grid=False, cross=False, bar=True), color="#ffd23f", geometry="1360x860",
+                   show=dict(grid=False, cross=False, bar=True), color=themes.MARKS[0], geometry="1360x860",
                    tips=True, toured=False, project="", recent=[], theme=themes.DEFAULT,
                    snap=False, lens=0.0, alarm=2.0, update_check=True, microscope="", line_up=True,
                    controls={}, camera_names={}, no_effect={}, search_engine=websearch.DEFAULT,
@@ -1977,7 +1987,8 @@ class App:
         self.freeze_btn.pack(side="left", padx=2)
         for t, f in (("Open…", self.open_dialog), ("Fit", self.set_fit), ("1:1", lambda: self.zoom_to(1)),
                      ("Rotate", lambda: self.turn("R")), ("Mirror", lambda: self.turn("H")),
-                     ("Flip", lambda: self.turn("V")), ("Full screen", self.fullscreen), ("Tour", self.helper.start), ("Help", self.helper.menu)):
+                     ("Flip", lambda: self.turn("V")), ("Full screen", self.fullscreen),
+                     ("Tour", self.helper.start), ("Help", self.helper.menu)):
             self.button(self.bar, t, f).pack(side="left", padx=2)
         c = self.check(self.bar, "Picture tips", self.helper.tips_on,
                        lambda: self.cfg.update(tips=self.helper.tips_on.get()))
@@ -2178,7 +2189,7 @@ class App:
         self.color = tk.StringVar(value=self.cfg["color"])
         cf = ttk.Frame(f)
         cf.pack(anchor="w", pady=4)
-        for col in ("#ffd23f", "#ff5d5d", "#4de1ff", "#7dff6b", "#ffffff"):
+        for col in themes.MARKS:
             b = tk.Radiobutton(cf, bg=col, activebackground=col, selectcolor=col, indicatoron=False, width=3,
                                value=col, variable=self.color, bd=3, takefocus=0)
             b.pack(side="left", padx=2)
@@ -2301,7 +2312,7 @@ class App:
         self.stitch_btn.pack(fill="x", pady=3)
 
     def tab_inspect(self, f):
-        """Fill the Inspect tab in the frame f: part name, web search, notes, the three result buttons and the report."""
+        """Fill the Inspect tab in the frame f: part name, web search, notes, result buttons and report."""
         self.head(f, "Part")
         self.part = tk.StringVar()
         e = ttk.Entry(f, textvariable=self.part)
@@ -2361,7 +2372,8 @@ class App:
         self.diff_lbl.pack(anchor="w", pady=2)
         self.head(f, "Areas to check")
         self.row(f, ("Add area…", self.add_area), ("Change area…", self.change_area), ("Remove area", self.remove_area))
-        self.area_tree = ttk.Treeview(f, columns=("name", "limit", "now"), show="headings", height=4, selectmode="browse")
+        self.area_tree = ttk.Treeview(f, columns=("name", "limit", "now"), show="headings", height=4,
+                                      selectmode="browse")
         for c, t, w in (("name", "Area", 130), ("limit", "Limit", 70), ("now", "Now", 90)):
             self.area_tree.heading(c, text=t)
             self.area_tree.column(c, width=w, anchor="w" if c == "name" else "e")
@@ -2753,7 +2765,8 @@ class App:
         The screen (render), the snapshots and the recordings all draw this same list.
         """
         m, u, size = self.mmpp(), self.unit.get(), self.size()
-        items = [(GUIDE_COLOUR, guides(region or (0, 0, *size), size, m, u, {k: v.get() for k, v in self.show.items()}))]
+        on = {k: v.get() for k, v in self.show.items()}
+        items = [(GUIDE_COLOUR, guides(region or (0, 0, *size), size, m, u, on))]
         def colour(a):
             """A mark with a tolerance is green or red. Any other mark has its own colour."""
             state = tolerance(a, m)
@@ -2964,7 +2977,8 @@ class App:
             return self.say("Connect the camera first. Then you can give it a name.", True)
         names, now = self.cfg["camera_names"], camera_label(self.cfg["camera_names"], ident, usb)
         while True:
-            text = simpledialog.askstring("Name camera", f"Name for the camera '{usb.strip()}', which gives the picture now.\n"
+            text = simpledialog.askstring("Name camera", f"Name for the camera '{usb.strip()}', "
+                                                         "which gives the picture now.\n"
                                                          "Leave it empty to use the USB name again:",
                                           initialvalue=now.strip(), parent=self.root)
             if text is None:
@@ -3015,6 +3029,7 @@ class App:
             return self.ask_box.place_forget()
 
         def pick(name):
+            """Use the camera that the user clicked."""
             self.dev.set(name)
             self.reconfigure()
 
@@ -3024,7 +3039,8 @@ class App:
             tk.Label(self.ask_box, text=text, font=font, bg=PANEL, fg=FG, justify="left").pack(anchor="w", pady=(0, 6))
         for n in names:
             # after(): the click removes this button, and that must not happen in its own command
-            b = ttk.Button(self.ask_box, text=self.camera_text(n), takefocus=0, command=lambda n=n: self.root.after(1, pick, n))
+            b = ttk.Button(self.ask_box, text=self.camera_text(n), takefocus=0,
+                           command=lambda n=n: self.root.after(1, pick, n))
             self.helper.tip(b, "device", register=False)
             b.pack(fill="x", pady=2)
         self.ask_box.place(in_=self.cv, relx=0.5, rely=0.5, anchor="center")
@@ -3157,7 +3173,7 @@ class App:
                 x, y = self.to_cv(pr[1])
                 cv.create_line(x, y, x + dx, y + dy, fill=col, width=1, **kw)
         for (t, b), (dx, dy) in zip(found, shifts):
-            cv.create_rectangle(b[0] + dx - 4, b[1] + dy - 2, b[2] + dx + 4, b[3] + dy + 2, fill="#101418",
+            cv.create_rectangle(b[0] + dx - 4, b[1] + dy - 2, b[2] + dx + 4, b[3] + dy + 2, fill=LABEL_BACK,
                                 outline="", **kw)
             if dx or dy:
                 cv.move(t, dx, dy)
@@ -3181,7 +3197,7 @@ class App:
             cv.create_line(self.to_cv(pr[1]), self.to_cv(pr[2]), fill=col, width=2, arrow="last",
                            arrowshape=(14, 16, 6), **kw)
         else:
-            cv.create_line(*[self.to_cv(p) for p in pr[1]], fill="#5f7f8f" if k == "grid" else col,
+            cv.create_line(*[self.to_cv(p) for p in pr[1]], fill=GRID_COLOUR if k == "grid" else col,
                            width={"grid": 1, "bar": 5}.get(k, 2), **kw)
 
     # ---- drawing with the mouse
@@ -3320,7 +3336,8 @@ class App:
             # Edge snap: each end moves along the line to the nearest sharp edge. The reach is
             # 14 screen pixels, so it is the same for the hand at each zoom.
             if self.snap_var.get() and self.eng.oriented is not None:
-                d["pts"] = list(analysis.snap_distance(self.eng.oriented, *d["pts"], reach=max(3, round(14 / self.scale))))
+                reach = max(3, round(14 / self.scale))
+                d["pts"] = list(analysis.snap_distance(self.eng.oriented, *d["pts"], reach=reach))
             if self.special != "calibrate":
                 tol = self.tolerance_input()
                 if tol:
@@ -3404,6 +3421,7 @@ class App:
             self.toggle_freeze()
 
         def run():
+            """Find the objects in the frozen picture and mark them."""
             img = self.eng.plain
             outlines, bright = analysis.find_objects(img)
             if not outlines:
@@ -3471,6 +3489,7 @@ class App:
         self.say("Looking at the lines…", secs=30)
 
         def done(found):
+            """UI thread: use the lens correction that estimate_lens() found, or say why there is none."""
             if found is None:
                 return self.say("Not enough straight lines. Show the printed calibration grid, in focus.", True, 10)
             k, lines, before, after = found
@@ -3551,6 +3570,7 @@ class App:
         self.say("Writing the PDF report…", secs=60)
 
         def done(pages):
+            """UI thread, after the report is written: tell the user and open it."""
             self.say(f"PDF report saved: {pages} page(s)")
             self.refresh_gallery()
             try:
@@ -3623,15 +3643,17 @@ class App:
         cals, (cam, cam_name), names = self.cfg["cals"], self.cam_ident(), self.cfg.get("camera_names", {})
         cam_name = camera_label(names, cam, cam_name)
         # Offer the name in use only when that calibration belongs to this microscope.
-        name = self.cal.get() if self.cal_state() in ("ok", "size") else "Default" if "Default" not in cals else cam_name
+        name = "Default" if "Default" not in cals else cam_name
+        if self.cal_state() in ("ok", "size"):
+            name = self.cal.get()
         name = simpledialog.askstring("Calibrate", "Name for this setup:", initialvalue=name, parent=self.root)
         name = (name or "").strip()
         if not name:
             return
         old = cals.get(name, {})
+        owner = camera_label(names, old.get("camera"), old.get("camera_name") or "an unknown microscope")
         if old and old.get("camera") != cam and not messagebox.askyesno(
-                "Calibrate", f"'{name}' belongs to "
-                             f"{camera_label(names, old.get('camera'), old.get('camera_name') or 'an unknown microscope')}.\n\n"
+                "Calibrate", f"'{name}' belongs to {owner}.\n\n"
                              f"Replace it with the calibration of {cam_name}?"):
             return self.say("Calibration not saved", True)
         note = simpledialog.askstring("Calibrate", "Zoom position and focus height of this setup\n"
@@ -3807,7 +3829,7 @@ class App:
             if not quiet:
                 self.say(f"Saved {path.name}")
                 self.refresh_gallery()
-                self.cv.config(bg="#ffffff")
+                self.cv.config(bg=FLASH)
                 self.root.after(60, lambda: self.cv.config(bg=STAGE))
             if done:
                 done()
@@ -3843,8 +3865,8 @@ class App:
             return self.say(f"Type a change from {watch.LIMITS[0]:g} to {watch.LIMITS[1]:g} %", True)
         self.watch, self.watch_key, self.watch_next = watch.Watch(limit), None, 0.0
         self.show_watch()
-        self.say(f"Watching. A snapshot follows when more than {limit:g} % of the picture changes and it is still again",
-                 secs=8)
+        self.say(f"Watching. A snapshot follows when more than {limit:g} % of the picture changes "
+                 "and it is still again", secs=8)
 
     def show_watch(self, paused=False):
         """Set the text of the watch button: what a click does, the change now and the number of snapshots."""
@@ -4278,11 +4300,13 @@ class App:
         labels = {}
 
         def show():
+            """Show the three folders that are in use now."""
             labels["folder"].config(text=home["folder"])
             labels["projects"].config(text=home["projects"])
             labels["data"].config(text=str(SETTINGS_FILE.parent))
 
         def choose(key, title):
+            """Ask for a new folder. key is its setting: "folder" (captures) or "projects"."""
             d = filedialog.askdirectory(parent=win, title=title, initialdir=home[key], mustexist=False)
             if not d:
                 return
@@ -4294,6 +4318,7 @@ class App:
             show()
 
         def choose_data():
+            """Ask for a new folder for the settings and the log, and move the settings there."""
             global SETTINGS_FILE, LOG_FILE
             d = filedialog.askdirectory(parent=win, title="Folder for the settings and the log",
                                         initialdir=str(SETTINGS_FILE.parent), mustexist=False)
@@ -4321,6 +4346,7 @@ class App:
             self.say("Settings folder changed. The log file moves there at the next start", secs=8)
 
         def reset():
+            """Use the standard folders for captures and projects again."""
             if not self.project:
                 home["folder"] = self.cfg["folder"] = str(paths.default_captures())
                 self.folder_lbl.config(text=home["folder"])
@@ -4330,6 +4356,7 @@ class App:
             show()
 
         def open_dir(path):
+            """Show a folder in the file manager. A missing folder is made first."""
             try:
                 Path(path).mkdir(parents=True, exist_ok=True)
                 paths.open_path(path)
@@ -4445,8 +4472,8 @@ class App:
                         w.writerow(["time", "part", "result", "notes", "picture"])
                     w.writerow([when, part, result, ". ".join(t for t in (note, auto) if t), img.name])
             except OSError as e:
-                return messagebox.showerror("Inspection log", "The result was not logged. Close "
-                                                              f"inspection_log.csv if it is open, then try again.\n\n{e}")
+                return messagebox.showerror("Inspection log", "The result was not logged. Close inspection_log.csv "
+                                                              f"if it is open, then try again.\n\n{e}")
             self.counts[result] += 1
             self.tally.config(text="This session:  " + "   ".join(f"{k} {v}" for k, v in self.counts.items()))
             self.note.delete("1.0", "end")
@@ -4479,19 +4506,20 @@ class App:
         """
         with open(folder / "inspection_log.csv", newline="", encoding="utf-8-sig") as fh:
             rows = list(csv.DictReader(fh))
-        col = {"PASS": "#167a5f", "FAIL": "#b3262f"}
         cards = "".join(
             f'<article><a href="{urllib.parse.quote(r["picture"])}"><img src="{urllib.parse.quote(r["picture"])}" '
             f'loading="lazy" alt=""></a><h2>{html.escape(r["part"])}</h2>'
-            f'<b style="color:{col.get(r["result"], "#8a6100")}">{html.escape(r["result"])}</b> '
+            f'<b style="color:{themes.RESULTS.get(r["result"], themes.RESULTS["CHECK"])}">'
+            f'{html.escape(r["result"])}</b> '
             f'<small>{html.escape(r["time"])}</small><p>{html.escape(r["notes"])}</p></article>'
             for r in reversed(rows))
         n = {k: sum(r["result"] == k for r in rows) for k in ("PASS", "FAIL", "CHECK")}
         out = folder / "inspection_report.html"
         out.write_text(
             '<!doctype html><meta charset="utf-8"><title>Inspection report</title><style>'
-            "body{font:15px Segoe UI,sans-serif;margin:32px;color:#1b2328}main{display:grid;gap:20px;"
-            "grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}article{border:1px solid #cfd8dd;"
+            f"body{{font:15px Segoe UI,sans-serif;margin:32px;color:{themes.REPORT_TEXT}}}main{{display:grid;gap:20px;"
+            "grid-template-columns:repeat(auto-fill,minmax(300px,1fr))}"
+            f"article{{border:1px solid {themes.REPORT_LINE};"
             "padding:12px;break-inside:avoid}img{width:100%}h2{font-size:17px;margin:8px 0 2px}"
             "p{white-space:pre-wrap}</style><h1>Inspection report</h1>"
             f"<p>{len(rows)} inspected: {n['PASS']} pass, {n['FAIL']} fail, {n['CHECK']} to check</p>"
@@ -5160,7 +5188,8 @@ class App:
 
     def ask_area(self, a):
         """Ask for the name and the limit of the area a. Returns a new area, or None when the user cancelled."""
-        name = simpledialog.askstring("Area", "Name of the area, for example R5:", initialvalue=a["name"], parent=self.root)
+        name = simpledialog.askstring("Area", "Name of the area, for example R5:", initialvalue=a["name"],
+                                      parent=self.root)
         if not name or not name.strip():
             return None
         limit = simpledialog.askfloat("Area", "Alarm above this difference, in percent of the area:",
@@ -5196,7 +5225,8 @@ class App:
             x0, y0, x1, y1 = a["box"]
             # First the own place of the area, then the place of the whole picture.
             own = np.eye(2, 3) if r.place is None else r.place
-            pts = [tuple(map(float, place[:, :2] @ (own[:, :2] @ q + own[:, 2]) + place[:, 2])) for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+            pts = [tuple(map(float, place[:, :2] @ (own[:, :2] @ q + own[:, 2]) + place[:, 2]))
+                   for q in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
             label = f"{a['name']}  {area_text(r, '  ALARM')}"
             top = min(pts, key=lambda q: q[1])
             out.append((GUIDE_COLOUR if r.pct is None else TOL_OUT if r.alarm else TOL_OK,
@@ -5308,14 +5338,14 @@ class App:
         frac = min(1.0, e.focus / self.focus_peak)
         self.focus_cv.delete("all")
         self.focus_cv.create_rectangle(0, 0, 150 * frac, 14, width=0,
-                                       fill=ACC if frac > 0.85 else "#d9a441" if frac > 0.5 else DANGER)
+                                       fill=ACC if frac > 0.85 else HALF_SHARP if frac > 0.5 else DANGER)
         # Histogram: one line per colour, drawn only while the Image tab is in view. The
         # height is scaled to the highest bar. The first and the last bar are left out of that
         # scaling, because a picture with pure black or white areas would flatten all the rest.
         if e.hist and self.hist_cv.winfo_ismapped():
             self.hist_cv.delete("all")
             w, top = self.hist_cv.winfo_width(), max(float(h[1:-1].max()) for h in e.hist) or 1
-            for h, col in zip(e.hist, ("#4b8dff", "#49c96d", "#ff6161")):
+            for h, col in zip(e.hist, HIST_COLOURS):
                 self.hist_cv.create_line(*[c for i, v in enumerate(h) for c in
                                            (i * w / 63, 78 - 74 * min(1, float(v) / top))], fill=col)
         m = self.mmpp()
@@ -5352,7 +5382,8 @@ class App:
             self.rec_btn.config(text=f"Stop {t // 60}:{t % 60:02d}")
         # Periodic project sync: at most one at a time, and four seconds after the last one
         # ended. So a capture is in the project file a few seconds after it was made.
-        if self.project and not self.sync_busy and time.time() - self.unsaved_t > 1:      # keep the "not saved" mark of the badge right
+        # Keep the "not saved" mark of the badge right.
+        if self.project and not self.sync_busy and time.time() - self.unsaved_t > 1:
             self.unsaved_t = time.time()
             unsaved = bool(self.project_dirty(files=False))
             if unsaved != self.unsaved:
@@ -5436,11 +5467,13 @@ class CameraControls:
     """The window with the controls of the connected camera. App.controls_win points to the open window.
 
     It shows only the controls that the camera has and that change its picture. It names the
-    other ones in a note. It stays open next to the live picture, so the user sees each change. follow() keeps it right: it runs five times a second. All
-    methods run on the UI thread, and Camera.set_controls() passes the changes on.
+    other ones in a note. It stays open next to the live picture, so the user sees each change.
+    follow() keeps it right: it runs five times a second. All methods run on the
+    UI thread, and Camera.set_controls() passes the changes on.
     """
 
     def __init__(self, app):
+        """Open the window. app is the App."""
         self.app, self.cam = app, app.cam
         self.shown, self.seen, self.rows = None, None, {}
         self.win = tk.Toplevel(app.root, bg=PANEL, padx=14, pady=12)
@@ -5455,6 +5488,7 @@ class CameraControls:
         self.follow()
 
     def close(self):
+        """Close the window and save the values that the user set."""
         self.app.controls_win = None
         self.app.save_settings()
         self.win.destroy()
@@ -5490,7 +5524,10 @@ class CameraControls:
             self.app.say(f"The camera did not accept the change: {names}", True, 8)
 
     def build(self, c):
-        """Make one row for each control in c, or a text when there are none. Then the note for the controls without effect."""
+        """Make one row for each control in c, or a text when there are none. Then the note.
+
+        The note names the controls without effect.
+        """
         self.rows = {}
         for w in self.box.winfo_children():
             w.destroy()
@@ -5505,7 +5542,8 @@ class CameraControls:
             self.app.row(self.box, ("Test again", self.test_again)).pack_configure(side="bottom")
             ttk.Label(self.box, justify="left", wraplength=320, style="Dim.TLabel" if c else "TLabel", text=(
                 f"This camera lists {' and '.join(dead)}, but a change does not change its picture. "
-                "Micro View tested this. Use the sliders in the Image tab.")).pack(side="bottom", anchor="w", pady=(6, 0))
+                "Micro View tested this. Use the sliders in the Image tab.")).pack(
+                    side="bottom", anchor="w", pady=(6, 0))
         if not c:
             return
         for name, one in c.items():

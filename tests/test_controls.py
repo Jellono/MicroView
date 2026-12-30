@@ -47,7 +47,8 @@ class Driver:
 
 
 def full():
-    return Driver(exposure=[-11, -2, 1, -6, 3, -5, 1], gain=[0, 100, 4, 0, 2, 8, 2], white=[2800, 6500, 100, 4600, 3, 5000, 1])
+    return Driver(exposure=[-11, -2, 1, -6, 3, -5, 1], gain=[0, 100, 4, 0, 2, 8, 2],
+                  white=[2800, 6500, 100, 4600, 3, 5000, 1])
 
 
 # ------------------------------------------------------------ the list of controls
@@ -87,7 +88,8 @@ def test_other_systems_give_no_controls():
 # ------------------------------------------------------------ setting them
 def test_values_fit_the_range_and_the_steps():
     d = full()
-    assert controls.write_all(d.ask, d.call, {"gain": (47, False), "exposure": (-40, False), "white": (9999, False)}) == []
+    wanted = {"gain": (47, False), "exposure": (-40, False), "white": (9999, False)}
+    assert controls.write_all(d.ask, d.call, wanted) == []
     assert d.sets == [(9, 48, 2), (4, -11, 2), (7, 6500, 2)]
 
 

@@ -10,7 +10,7 @@ import pytest
 np = pytest.importorskip("numpy")
 cv2 = pytest.importorskip("cv2")
 
-from microview import analysis, app  # (must come after the check for OpenCV)
+from microview import analysis, app  # noqa: E402  (must come after the check for OpenCV)
 
 L_SHAPE = ((0, 0), (9, 0), (9, 991), (1000, 991), (1000, 1000), (0, 1000))
 

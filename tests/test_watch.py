@@ -113,7 +113,8 @@ class Window:
         self.eng = SimpleNamespace(oriented=view(), still=None, orient=(0, False))
         self.cam = SimpleNamespace(connected=True, source=("1", "Test"))
         self.watch_box = SimpleNamespace(get=lambda: limit)
-        self.watch_btn = SimpleNamespace(cget=lambda k: self.text, config=lambda text, style: setattr(self, "text", text))
+        self.watch_btn = SimpleNamespace(cget=lambda k: self.text,
+                                         config=lambda text, style: setattr(self, "text", text))
 
     def say(self, text, warn=False, secs=5):
         self.said.append((text, warn))

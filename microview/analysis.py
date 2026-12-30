@@ -27,6 +27,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import align
+from .themes import REPORT_DIM, REPORT_EMPTY, REPORT_LINE, REPORT_PAGE, REPORT_TEXT, RESULTS
 
 
 def grey(img):
@@ -75,9 +76,9 @@ def snap_distance(img, a, b, reach=14, width=7, min_step=12):
             continue
         shift = float(t[i + 1])
         if 0 < i < len(step) - 1:                                    # the parabola through three values
-            l, c, rr = step[i - 1], step[i], step[i + 1]
-            if l + rr - 2 * c:
-                shift += 0.5 * float(l - rr) / float(l + rr - 2 * c)
+            before, here, after = step[i - 1], step[i], step[i + 1]
+            if before + after - 2 * here:
+                shift += 0.5 * float(before - after) / float(before + after - 2 * here)
         out.append((px + ux * shift, py + uy * shift))
     return out[0], out[1]
 
@@ -211,7 +212,9 @@ def _offset(pts, dist, side):
     """
     before = pts - np.roll(pts, 1, axis=0)                # the side that comes to each corner
     after = np.roll(pts, -1, axis=0) - pts                # the side that leaves each corner
+
     def normal(v):
+        """Return for each side the direction away from the polygon, one pixel long."""
         v = v / np.maximum(np.hypot(v[:, 0], v[:, 1]), 1e-9)[:, None]
         return np.stack([v[:, 1], -v[:, 0]], axis=1) * side
     n1, n2 = normal(before), normal(after)
@@ -466,7 +469,9 @@ def check_areas(img, ref, areas, valid=None):
             """Return the percent of the area that differs. x, y is the corner of the masks. None: not in view."""
             part = np.s_[y0 - y:y1 - y, x0 - x:x1 - x]
             view = cv2.countNonZero(seen[part])
-            return 100.0 * cv2.countNonZero(mask[part] & seen[part]) / view if view >= (x1 - x0) * (y1 - y0) / 2 else None
+            if view < (x1 - x0) * (y1 - y0) / 2:
+                return None
+            return 100.0 * cv2.countNonZero(mask[part] & seen[part]) / view
         pct = share(mask, seen) if x1 > x0 and y1 > y0 else None
         if pct is None:
             out.append(AreaResult(None, False, "not in view"))
@@ -556,22 +561,21 @@ def pdf_report(rows, folder, out, title="Inspection report"):
     """
     folder = Path(folder)
     W, H, M = 1240, 1754, 70                      # A4 at 150 dots per inch, and the page margin
-    colour = {"PASS": "#167a5f", "FAIL": "#b3262f"}
     big, head, text, small = _font(40, True), _font(24, True), _font(20), _font(17)
     n = {k: sum(r["result"] == k for r in rows) for k in ("PASS", "FAIL", "CHECK")}
     rows = list(reversed(rows))
     pages = []
     cw, ch, top = (W - 2 * M - 40) // 2, 490, 200  # the size of one card, and where the cards start
     for first in range(0, max(1, len(rows)), 6):
-        page = Image.new("RGB", (W, H), "#ffffff")
+        page = Image.new("RGB", (W, H), REPORT_PAGE)
         d = ImageDraw.Draw(page)
-        d.text((M, M), title, fill="#1b2328", font=big)
+        d.text((M, M), title, fill=REPORT_TEXT, font=big)
         d.text((M, M + 58), f"{len(rows)} inspected: {n['PASS']} pass, {n['FAIL']} fail, {n['CHECK']} to check",
-               fill="#4a5a64", font=text)
-        d.line((M, M + 100, W - M, M + 100), fill="#cfd8dd", width=2)
+               fill=REPORT_DIM, font=text)
+        d.line((M, M + 100, W - M, M + 100), fill=REPORT_LINE, width=2)
         for i, r in enumerate(rows[first:first + 6]):
             x, y = M + (i % 2) * (cw + 40), top + (i // 2) * (ch + 20)
-            d.rectangle((x, y, x + cw, y + ch), outline="#cfd8dd", width=2)
+            d.rectangle((x, y, x + cw, y + ch), outline=REPORT_LINE, width=2)
             box = (cw - 24, 290)
             try:
                 with Image.open(folder / r["picture"]) as im:
@@ -579,18 +583,20 @@ def pdf_report(rows, folder, out, title="Inspection report"):
                     im.thumbnail(box, Image.LANCZOS)
                     page.paste(im, (x + 12 + (box[0] - im.width) // 2, y + 12 + (box[1] - im.height) // 2))
             except (OSError, ValueError):
-                d.rectangle((x + 12, y + 12, x + 12 + box[0], y + 12 + box[1]), fill="#eef2f4")
+                d.rectangle((x + 12, y + 12, x + 12 + box[0], y + 12 + box[1]), fill=REPORT_EMPTY)
             ty = y + 12 + box[1] + 12
             for ln in _wrap(d, r["part"], head, cw - 24, 1):
-                d.text((x + 12, ty), ln, fill="#1b2328", font=head)
+                d.text((x + 12, ty), ln, fill=REPORT_TEXT, font=head)
             ty += 36
-            d.text((x + 12, ty), r["result"], fill=colour.get(r["result"], "#8a6100"), font=head)
-            d.text((x + 12 + d.textlength(r["result"] + "  ", font=head), ty + 5), r["time"], fill="#4a5a64", font=small)
+            d.text((x + 12, ty), r["result"], fill=RESULTS.get(r["result"], RESULTS["CHECK"]), font=head)
+            d.text((x + 12 + d.textlength(r["result"] + "  ", font=head), ty + 5), r["time"],
+                   fill=REPORT_DIM, font=small)
             ty += 38
             for ln in _wrap(d, r.get("notes", ""), text, cw - 24, 3):
-                d.text((x + 12, ty), ln, fill="#1b2328", font=text)
+                d.text((x + 12, ty), ln, fill=REPORT_TEXT, font=text)
                 ty += 26
-        d.text((M, H - M), f"Page {len(pages) + 1} of {max(1, math.ceil(len(rows) / 6))}", fill="#4a5a64", font=small)
+        d.text((M, H - M), f"Page {len(pages) + 1} of {max(1, math.ceil(len(rows) / 6))}", fill=REPORT_DIM,
+               font=small)
         pages.append(page)
     pages[0].save(out, "PDF", save_all=True, append_images=pages[1:], resolution=150)
     return len(pages)

@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Changed
 
 - **Show height map** is now next to **Start focus stack**, to make room in the Capture tab.
+- **Tour**: the frame around a control has the accent colour in a light theme. Before, it was yellow in each theme, which is hard to see on a light window.
 
 ## [1.8.1] - 2026-12-30
 

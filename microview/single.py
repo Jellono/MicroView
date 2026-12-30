@@ -44,6 +44,7 @@ class OneWindow:
     """
 
     def __init__(self, folder):
+        """folder is the settings folder. This only notes it: start() gets the lock."""
         self.folder, self.fd = Path(folder), None
 
     def claim(self):

@@ -47,3 +47,14 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+
+# The rules are named here, so a new version of ruff does not add rules without a decision.
+# E, W and F: the style of the lines and errors such as an unused name. E501 is the line length.
+# D100 to D107: a file, class, function and method has a docstring. tests/test_style.py also
+# checks the functions inside a function.
+[tool.ruff.lint]
+select = ["E", "W", "F", "D100", "D101", "D102", "D103", "D104", "D105", "D106", "D107"]
+
+[tool.ruff.lint.per-file-ignores]
+# The name of a test says what it checks.
+"tests/*" = ["D101", "D102", "D103", "D105", "D107"]

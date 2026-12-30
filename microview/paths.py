@@ -48,6 +48,7 @@ _KNOWN = {"Documents": "FDD39AD0-238F-46AF-ADB4-6C85480369C7", "Pictures": "33E2
 def _known_folder(name):
     """Return the Windows known folder "Documents" or "Pictures" as a Path, or None when Windows does not tell."""
     class GUID(ctypes.Structure):
+        """The 16 bytes of a Windows folder id."""
         _fields_ = [("b", ctypes.c_ubyte * 16)]
     try:
         guid, out = GUID(), ctypes.c_wchar_p()
@@ -100,10 +101,12 @@ def data_dir_fixed():
 
 
 def settings_file():
+    """Return the path of the settings file. The file can be missing."""
     return data_dir() / SETTINGS_NAME
 
 
 def log_file():
+    """Return the path of the log file. The file can be missing."""
     return data_dir() / LOG_NAME
 
 
@@ -182,6 +185,7 @@ def screens(root):
                                       ctypes.POINTER(wintypes.RECT), wintypes.LPARAM)
 
             def each(monitor, dc, rect, data):
+                """Windows calls this for each screen. Keep its rectangle, and return 1 to get the next one."""
                 r = rect.contents
                 found.append((r.left, r.top, r.right, r.bottom))
                 return 1
