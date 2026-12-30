@@ -515,6 +515,27 @@ Click **Report as PDF** to get the same report as a PDF file, with six parts on 
 |---|---|
 | ![A PASS result](img/inspect_pass.jpg) **PASS** for "Sample part A" | ![A FAIL result](img/inspect_fail.jpg) **FAIL** for "Sample part B" |
 
+### Search the web
+
+Use this to find out what you see, for example a part, a mark or an insect.
+
+1. Go to the **Inspect** tab.
+2. Select a search engine in the list. Google is the default.
+3. Click **Search the web**. The app copies the picture without marks, and opens the search page in your browser.
+4. Paste the picture on that page:
+
+| Search engine | What to do on the page |
+|---|---|
+| **Google** | Click the search box. Press <kbd>Ctrl</kbd>+<kbd>V</kbd>. |
+| **Bing** | Click the camera in the search box. Click the box for an image link. Press <kbd>Ctrl</kbd>+<kbd>V</kbd>. |
+| **TinEye** | Press <kbd>Ctrl</kbd>+<kbd>V</kbd>. TinEye finds the same picture on other pages. It does not tell you what the object is. |
+
+- On macOS, press <kbd>Cmd</kbd>+<kbd>V</kbd>.
+- The app does not send the picture. The picture goes to the search engine when you paste it. Do not paste a picture that must stay private.
+- The picture replaces the content of your clipboard.
+- On Linux, install `wl-clipboard` or `xclip` first.
+- The app makes a large picture smaller, to 1600 pixels for the longer side.
+
 ---
 
 ## 9. Compare with a good part (Compare tab)

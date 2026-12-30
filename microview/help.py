@@ -753,6 +753,10 @@ TIPS = {
     "alarm": ("Difference alarm", "With a reference set, the app measures how much of the picture differs from it. "
               "Above this limit the value turns red, and the result log gets a note. For a small part, use an area.", None),
     "part": ("Part name", "A name or serial number. It goes into the log and the file name.", None),
+    "search_engine": ("Search engine", "The web page that Search the web opens. The app remembers your choice.", None),
+    "Search the web": ("Search the web", "Find out what you see. The app copies the picture without marks and opens the "
+                       "search page in your browser. Paste the picture there with Ctrl+V (Cmd+V on macOS). The app "
+                       "sends nothing: the picture goes to the search engine only when you paste it.", None),
     "notes": ("Notes", "What you saw. Saved with the next result.", None),
     "PASS": ("PASS", "Logs a good part and saves its picture.", "pass"),
     "FAIL": ("FAIL", "Logs a bad part and saves its picture.", "pass"),
