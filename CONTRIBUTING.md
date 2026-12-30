@@ -61,6 +61,7 @@ python -m microview
 | `microview/paths.py` | Where the app keeps its files; opening and printing on each system |
 | `docs/` | The user manual, the guide that F1 opens, and their pictures |
 | `tools/make_wiki.py` | Builds the wiki pages |
+| `tools/stitch_sim.py` | Simulates a microscope in the hand and measures stitching: the error of each piece in pixels, the sharpness and the time |
 | `tests/` | Automated tests |
 
 When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.
