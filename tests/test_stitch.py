@@ -413,6 +413,20 @@ def test_a_large_change_of_height_is_refused_and_named():
     assert st.pieces == pieces and stitch.HEIGHT in states and stitch.TURNED not in states
 
 
+def test_many_matches_with_one_point_are_no_position():
+    # When the view is off the map, many details can have one single point as their best
+    # partner. That is no sign of a change of height or of a turn: the user must move back.
+    st = stitch.Stitcher()
+    rng = np.random.default_rng(1)
+    spot = rng.integers(0, 120, (1, 128)).astype(np.float32)
+    other = np.full((20, 128), 250, np.float32) - rng.integers(0, 9, (20, 128))
+    frame = (rng.random((40, 2)) * 300).astype(np.float32), spot + rng.integers(0, 3, (40, 128)).astype(np.float32)
+    places = (rng.random((21, 2)) * 300).astype(np.float32), np.vstack([spot, other]).astype(np.float32)
+    if not hasattr(cv2, "SIFT_create"):
+        pytest.skip("the descriptions of this test are those of SIFT")
+    assert st.pose(frame, places) is None and st.turned is None
+
+
 def test_fix_confirms_a_position_and_refuses_a_wrong_one():
     big = scene()
     st = run(big, [(100, 100), (700, 100)])

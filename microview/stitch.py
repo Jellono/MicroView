@@ -234,7 +234,7 @@ class Stitcher:
         the array of the finder that describes each detail. The matrix takes a point of the
         frame to its point in the second set: a turn, one size factor and a shift.
         None means that fewer than FIX_MIN details agree, or that the turn or the size is
-        above the limit. In the second case "turned" is True.
+        above the limit. In the second case "turned" has the cause: TURNED or HEIGHT.
         """
         (p1, d1), (p2, d2) = frame_details, map_details
         self.turned = None
@@ -249,7 +249,13 @@ class Stitcher:
         src = np.float32([p1[m.queryIdx] for m in good])
         dst = np.float32([p2[m.trainIdx] for m in good])
         move, agree = cv2.estimateAffinePartial2D(src, dst, method=cv2.RANSAC, ransacReprojThreshold=FIX_PIXELS)
-        if move is None or int(agree.sum()) < FIX_MIN:
+        if move is None:
+            return None
+        # Count the different points of the second set, not the matches. When the view is off
+        # the map, many details can have one single point as their best partner. They then
+        # "agree" on a frame of the size 0, and the user would get a wrong hint about the
+        # height or the turn.
+        if len({m.trainIdx for m, fits in zip(good, agree.ravel()) if fits}) < FIX_MIN:
             return None
         turn = math.degrees(math.atan2(move[1, 0], move[0, 0]))
         zoom = math.hypot(move[0, 0], move[1, 0])
