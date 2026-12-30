@@ -88,7 +88,8 @@ CASES = {
     "hand": (Hand(2.5, 7.0, 0.06, 2.5, 10, 3.0), "A normal hand: turns of 7 degrees, 6 % change of height"),
     "rough": (Hand(5.0, 15.0, 0.12, 3.5, 14, 4.0), "A rough hand: turns of 15 degrees, 12 % change of height"),
     "focus": (Hand(1.0, 2.0, 0.02, 5.0, 30, 2.0), "A slow autofocus: soft for 30 frames after each move"),
-    "loop": (Hand(2.5, 7.0, 0.06, 2.5, 10, 3.0, 0.03), "A normal hand with a tilt of 3 %, around an area and back to its start"),
+    "loop": (Hand(2.5, 7.0, 0.06, 2.5, 10, 3.0, 0.03),
+             "A normal hand with a tilt of 3 %, around an area and back to its start"),
 }
 
 
@@ -209,7 +210,8 @@ def piece_errors(st, true):
           so a wrong turn, size or tilt counts too.
     """
     w, h = SIZE
-    points = np.float64([[w / 2, h / 2], [w * 0.1, h * 0.1], [w * 0.9, h * 0.1], [w * 0.1, h * 0.9], [w * 0.9, h * 0.9]])
+    points = np.float64([[w / 2, h / 2], [w * 0.1, h * 0.1],
+                         [w * 0.9, h * 0.1], [w * 0.1, h * 0.9], [w * 0.9, h * 0.9]])
     start = np.array([[1, 0, -true[0].x], [0, 1, -true[0].y], [0, 0, 1.0]])
     real = [start @ np.linalg.inv(view(t)) for t in true]
     found = [p.move for p in st.placed]
@@ -232,7 +234,8 @@ def simulate(big, truth, hand, seed=0, make=stitch.Stitcher):
     truth  from path().
     make   makes the Stitcher. A test can give another one.
     The report is a dict: frames, pieces, cover, error_median, error_max, fit, place
-    (each is a pair: before and after the line-up), sharp, differ, lost, ms_mean, ms_90 and states (how often each state came).
+    (each is a pair: before and after the line-up), sharp, differ, lost, ms_mean, ms_90 and states
+    (how often each state came).
     """
     rng = np.random.default_rng(seed + 1)
     w, h = SIZE

@@ -45,6 +45,7 @@ class Aligner:
     """
 
     def __init__(self, ref):
+        """ref is the reference picture. The marks of its details are found one time, here."""
         self.scale = ref.shape[1] / WIDTH
         self.ref = small_grey(ref)
         self.flat = float(self.ref.std()) < 3      # a picture without details fits everywhere
@@ -96,7 +97,8 @@ class Aligner:
         """Improve the rough position m. Returns (position, correlation). The correlation is 0 without a match."""
         try:
             stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 40, 1e-4)
-            score, m = cv2.findTransformECC(self.ref, g, m.astype(np.float32).copy(), cv2.MOTION_EUCLIDEAN, stop, None, 3)
+            score, m = cv2.findTransformECC(self.ref, g, m.astype(np.float32).copy(), cv2.MOTION_EUCLIDEAN, stop,
+                                            None, 3)
         except cv2.error:                 # it did not come to an end: this start was wrong
             return m, 0.0
         if not math.isfinite(score) or inside(m, self.ref.shape).mean() < OVERLAP * 255:
@@ -175,7 +177,8 @@ def local(img, ref, box, seen, own, reach=20):
         stop = (cv2.TERM_CRITERIA_EPS | cv2.TERM_CRITERIA_COUNT, 15, 1e-3)
         _, fine = cv2.findTransformECC(want, field, m.copy(), cv2.MOTION_AFFINE, stop, usable, 3)
         mid = np.array([(x0 + x1) / 2 - left, (y0 + y1) / 2 - top])
-        if np.linalg.norm((fine - m)[:, :2] @ mid + (fine - m)[:, 2]) < 3 and np.abs(fine[:, :2] - np.eye(2)).max() < 0.06:
+        off = np.linalg.norm((fine - m)[:, :2] @ mid + (fine - m)[:, 2])
+        if off < 3 and np.abs(fine[:, :2] - np.eye(2)).max() < 0.06:
             m = fine
     except cv2.error:                     # it did not come to an end: keep the simple shift
         pass

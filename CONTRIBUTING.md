@@ -38,12 +38,13 @@ python -m microview
 ## Code style
 
 - Keep lines at 120 characters or fewer.
-- Give each function a docstring that says what it does and why.
+- Give each function and class a docstring that says what it does and why. A test does not need one, because its name says it.
+- Give each colour a name. The colours of the window are roles of the theme in `microview/themes.py`. A colour that is drawn into a picture or a report is a constant at the top of a file.
 - Write comments in plain, direct sentences.
 - Each source file names its author in the header. Add your name under "Author" for a file you create.
 - Texts that the user sees are short and use simple words.
 
-`ruff check .` finds most style problems.
+`ruff check .` finds most style problems, and `tests/test_style.py` finds the others. Both run on GitHub for each push and pull request.
 
 ## Where things are
 

@@ -63,6 +63,7 @@ class Piece:
     """
 
     def __init__(self, picture, points, about, move):
+        """Keep the parts of a piece. The class text describes them."""
         self.picture, self.points, self.about = picture, points, about
         self.move = np.asarray(move, np.float64)
 

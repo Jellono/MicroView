@@ -51,6 +51,7 @@ def with_camera(walk, index, work):
     P, ref = ctypes.c_void_p, ctypes.byref
 
     def visit(i, mon, call, guid):
+        """walk calls this for each camera. Do the work for the camera with the number index only."""
         if i != index:
             return None
         cam, open_ = P(), {}
@@ -59,6 +60,7 @@ def with_camera(walk, index, work):
             return None
 
         def ask(iid):
+            """Return the interface iid of the camera, or None. Each one is asked for one time only."""
             if iid not in open_:
                 out = P()
                 call(cam, 0, (P, P), ref(guid(iid)), ref(out))
@@ -132,6 +134,7 @@ def write(walk, index, wanted):
         return {}, [], []
 
     def work(ask, call):
+        """Read the controls, set the wanted values, and read again to see which ones the camera ignored."""
         before = read_all(ask, call)
         refused = write_all(ask, call, wanted)
         now = read_all(ask, call)

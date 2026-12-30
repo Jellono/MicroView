@@ -5,6 +5,18 @@ on:
   pull_request:
 
 jobs:
+  # The rules are in pyproject.toml. One system is enough, because the text of the code is the same on each.
+  style:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install ruff
+      - name: Check the style
+        run: ruff check .
   tests:
     runs-on: ${{ matrix.os }}
     strategy:

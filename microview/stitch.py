@@ -78,7 +78,7 @@ FIND_COVER = 0.5               # the part of the frame that must lie on stitched
 SHARPER = 1.3                  # a new piece replaces content that is there only when it is this many times sharper
 SHARPER_AT_REST = 1.15         # a view that does not move needs less: its sharpness is measured more surely
 SHARP_ENOUGH = 0.75            # a frame with less than this part of the sharpness of the content below it waits
-FOCUS_STEADY = 0.12            # the focus is steady when the sharpness changes by less than this part between two frames
+FOCUS_STEADY = 0.12            # the focus is steady when the sharpness changes less than this between two frames
 SETTLE = 2                     # so many steady frames in a row before a frame can go into the mosaic
 FAST = 0.08                    # a move of more than this part of the frame width between two frames is too fast
 FIX_WIDTH = 640                # the width of the frame copy in which fix() looks for details
@@ -592,7 +592,8 @@ class Stitcher:
         # Most of a frame lies on content that stays. Work only on the box that changes.
         bx, by, bw, bh = cv2.boundingRect((alpha > 0).astype(np.uint8))
         if bw and bh:
-            x0, y0, x1, y1 = max(0, bx * 4 - 4), max(0, by * 4 - 4), min(w, (bx + bw) * 4 + 4), min(h, (by + bh) * 4 + 4)
+            x0, y0 = max(0, bx * 4 - 4), max(0, by * 4 - 4)
+            x1, y1 = min(w, (bx + bw) * 4 + 4), min(h, (by + bh) * 4 + 4)
             part = area[y0:y1, x0:x1]
             a = cv2.resize(alpha, (qw * 4, qh * 4), interpolation=cv2.INTER_LINEAR)[y0:y1, x0:x1]
             a[have[y0:y1, x0:x1] == 0] = 1.0            # an empty pixel takes the frame whole
@@ -918,6 +919,7 @@ class _Bytes:
     """The matcher of the Stitcher for descriptions that are kept as bytes. SIFT compares them as numbers."""
 
     def __init__(self, pairs, numbers):
+        """pairs is the real matcher. numbers is True for SIFT, which compares numbers and not bits."""
         self.pairs, self.numbers = pairs, numbers
 
     def knnMatch(self, a, b, k):

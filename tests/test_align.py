@@ -7,9 +7,9 @@ import math
 import pytest
 
 cv2 = pytest.importorskip("cv2")
-import numpy as np
+import numpy as np  # noqa: E402
 
-from microview import align, analysis, app  # (must come after the check for OpenCV)
+from microview import align, analysis, app  # noqa: E402  (must come after the check for OpenCV)
 
 W, H = 960, 540
 R5 = (430, 250, 500, 280)                 # the small part that can be missing

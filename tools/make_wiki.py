@@ -44,7 +44,8 @@ PAGES = {
     "Save pictures and videos": ("Save-Pictures-and-Videos", USE, "Snapshots, video, time-lapse, focus stacking, "
                                  "height map, stitching"),
     "Inspect parts": ("Inspect-Parts", USE, "PASS / FAIL log, reports, code reader"),
-    "Compare with a good part": ("Compare-with-a-Good-Part", USE, "Split, blend, difference, highlight, difference alarm"),
+    "Compare with a good part": ("Compare-with-a-Good-Part", USE,
+                                 "Split, blend, difference, highlight, difference alarm"),
     "Projects": ("Projects", USE, "One file for the settings, pictures and videos of a job"),
     "Where your files are": ("File-Locations", USE, "Where your files are, and how to change the places"),
     "Themes": ("Themes", USE, "The colour themes"),
@@ -53,13 +54,15 @@ PAGES = {
 }
 SMALL_WORDS = {"a", "an", "and", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 
-HOME = """**Micro View** is a free, open-source app to view, measure and inspect parts with a USB microscope. It is released under the [MIT license]({repo}/blob/main/LICENSE).
+HOME = """**Micro View** is a free, open-source app to view, measure and inspect parts with a USB microscope. \
+It is released under the [MIT license]({repo}/blob/main/LICENSE).
 
 ![The Micro View main window]({raw}/docs/img/screen.png)
 
 ## Start here
 
-1. On Windows, download the installer from the [releases page]({repo}/releases/latest). On other systems, read the [Requirements](Requirements).
+1. On Windows, download the installer from the [releases page]({repo}/releases/latest). \
+On other systems, read the [Requirements](Requirements).
 2. Follow [Install and Start](Install-and-Start).
 3. [Calibrate](Calibrate), so sizes show in real units.
 4. [Measure and Mark](Measure-and-Mark) your part.
@@ -77,7 +80,8 @@ HOME = """**Micro View** is a free, open-source app to view, measure and inspect
 ## Status
 
 - **Windows 10 and 11:** tested with a real microscope.
-- **Linux and macOS:** the automated tests pass, but the app is not tested with a real microscope. Reports are welcome in the [issues]({repo}/issues).
+- **Linux and macOS:** the automated tests pass, but the app is not tested with a real microscope. \
+Reports are welcome in the [issues]({repo}/issues).
 
 Author: David Libby
 """
@@ -147,17 +151,21 @@ class Links:
     """
 
     def __init__(self, root):
+        """root is the top folder of the repository."""
         self.root, self.anchors = root, {}
 
     def add(self, source, anchor, target):
+        """Note that an anchor of a source file is now at target, a page of the wiki."""
         self.anchors[source, anchor] = target
 
     def convert(self, body, source):
         """Return a text from the file "source" with all its links and pictures changed."""
         def markdown(m):
+            """Change the target of a Markdown link."""
             return f"{m.group(1)}({self.target(m.group(2), source)})"
 
         def html(m):
+            """Change the target in an HTML attribute (src or href)."""
             return f'{m.group(1)}"{self.target(m.group(2), source)}"'
         out = []
         for code, line in split_code(body):
@@ -197,6 +205,7 @@ def heading_up(body):
 def around(names, i):
     """Return the line at the end of page i with links to the page before it, Home and the page after it."""
     def link(k, text):
+        """Return a list with the link to page k, or an empty list when there is no such page."""
         return [f"[{text.format(names[k].replace('-', ' '))}]({names[k]})"] if 0 <= k < len(names) else []
     return "\n---\n\n" + " | ".join([*link(i - 1, "← {}"), "[Home](Home)", *link(i + 1, "{} →")]) + "\n"
 
@@ -240,7 +249,8 @@ def build(root=ROOT):
         + "\n\n## macOS and Linux\n\n" + links.convert(readme["macOS and Linux"], README).strip() + "\n")
     pages["Development.md"] = (
         f"Micro View is open source under the [MIT license]({REPO}/blob/main/LICENSE). Contributions are welcome.\n\n"
-        + "\n".join(f"## {t}\n{links.convert(b, CONTRIBUTING)}" for t, b in sections(text[CONTRIBUTING])).strip() + "\n")
+        + "\n".join(f"## {t}\n{links.convert(b, CONTRIBUTING)}"
+                    for t, b in sections(text[CONTRIBUTING])).strip() + "\n")
 
     entries = [("Requirements", START, "What each system needs"), *[m[:3] for m in manual],
                ("Development", REFERENCE, "Contribute, run the tests, the layout of the code")]

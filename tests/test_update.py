@@ -79,7 +79,8 @@ def test_read_release_takes_the_setup_program_of_the_repository():
 
 
 def test_read_release_ignores_addresses_outside_the_repository():
-    assets = [{"name": "MicroView-Setup-1.6.0.exe", "browser_download_url": "https://example.com/MicroView-Setup-1.6.0.exe"},
+    assets = [{"name": "MicroView-Setup-1.6.0.exe",
+               "browser_download_url": "https://example.com/MicroView-Setup-1.6.0.exe"},
               {"name": "notes.txt", "browser_download_url": SETUP_URL}]
     rel = update.read_release(answer(assets=assets, html_url="https://example.com/page"))
     assert rel.setup_url == ""
