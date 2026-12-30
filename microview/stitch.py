@@ -63,7 +63,8 @@ LOST_AFTER = 4                 # frames in a row without a position before the u
 FIND_WIDTH = 160               # the width of a frame in the small copy of the mosaic that find() searches
 FIND_MATCH = 0.4               # how alike the frame and a place in that copy must be to look closer
 FIND_COVER = 0.5               # the part of the frame that must lie on stitched content to find the position again
-SHARPER = 1.3                  # a frame replaces content that is there only when it is this many times sharper
+SHARPER = 1.3                  # a new piece replaces content that is there only when it is this many times sharper
+SHARPER_AT_REST = 1.15         # a view that does not move needs less: its sharpness is measured more surely
 SHARP_ENOUGH = 0.75            # a frame with less than this part of the sharpness of the content below it waits
 FOCUS_STEADY = 0.12            # the focus is steady when the sharpness changes by less than this part between two frames
 SETTLE = 2                     # so many steady frames in a row before a frame can go into the mosaic
@@ -427,6 +428,24 @@ class Stitcher:
             return 1.0
         return float(np.median(new[there] / old[there]))
 
+    def sharper_part(self, frame, x, y):
+        """Return the part of a frame that is sharper than the content of the mosaic below it at (x, y).
+
+        0 means no part, 1 means all of it. A cell of the sharpness map counts when the frame
+        is SHARPER_AT_REST times sharper there. Cells without content do not count.
+        soft() gives one value for the whole frame. That hides a frame of which one part is
+        much sharper and the other part is equal: this function finds it.
+        """
+        c = self.cell
+        new = self.sharpness(frame)
+        i, j = (y + self.origin[1]) // c, (x + self.origin[0]) // c
+        i0, j0 = max(0, i), max(0, j)
+        i1, j1 = min(self.sharp.shape[0], i + new.shape[0]), min(self.sharp.shape[1], j + new.shape[1])
+        if i1 <= i0 or j1 <= j0:
+            return 0.0
+        old, new = self.sharp[i0:i1, j0:j1], new[i0 - i:i1 - i, j0 - j:j1 - j]
+        return float(((new > old * SHARPER_AT_REST) & (old > 0)).sum() / max(1, new.size))
+
     # ---- the mosaic
     def room(self, x, y):
         """Make sure the canvas holds a frame at mosaic position (x, y). Return False when the mosaic is full.
@@ -509,7 +528,7 @@ class Stitcher:
             gain = min(max(a / max(b, 1.0), GAIN[0]), GAIN[1])
         new = new * gain                    # a brighter picture has stronger detail
         ratio = float(np.median(new[there] / old[there])) if there.any() else 1.0
-        better = (new > old * SHARPER) & there
+        better = (new > old * (SHARPER_AT_REST if only_better else SHARPER)) & there
         if only_better and better.mean() < IMPROVE_AREA:
             return None
         # alpha: how much of the frame goes into each pixel. In an empty area: all of it.
@@ -651,14 +670,15 @@ class Stitcher:
             self.state = (self.turned or UNSURE) if moved else OK
             return self.state
         # A view that does not move: look for a sharper picture of it. The check of the details
-        # costs time, so it runs only when the frame is clearly sharper than the content.
-        if not moved and self.soft(frame, x, y) < SHARPER:
+        # costs time, so it runs only when a part of the frame is sharper than the content.
+        if not moved and self.sharper_part(frame, x, y) < IMPROVE_AREA:
             self.still = 0
             return self.state
         got = self.fix(frame, x, y)
         if got is None:
-            self.wait, self.still = RETRY, 0
+            self.still = 0
             if moved:
+                self.wait = RETRY               # a view at rest must not delay the next piece
                 self.unsure += 1
                 self.state = self.turned or UNSURE
                 # The estimate can be far off after a fast move. Then look on the whole mosaic.
@@ -671,6 +691,10 @@ class Stitcher:
             return self.state
         x, y, straight, valid = got
         self.unsure = 0
+        if not moved:
+            # The details gave the exact position of this view. The tracked position is an
+            # estimate that drifts by some pixels with each frame: correct it here.
+            self.pos = self.prev_pos = (x, y)
         if not self.room(x, y):
             self.state = FULL
             return FULL

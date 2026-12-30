@@ -231,6 +231,60 @@ def test_a_sharp_second_pass_repairs_a_blurred_area():
     assert np.abs(out.astype(int) - want).mean() < 8
 
 
+def test_a_view_at_rest_that_is_a_little_sharper_replaces_the_content():
+    # The first pass was a little soft. The view then rests on one place, now in focus.
+    big = scene()
+    soft = cv2.GaussianBlur(big, (0, 0), 0.8)
+    st = run(soft, [(100, 100), (700, 100)])
+    pieces = st.pieces
+    x0, y0, _, _ = st.bounds
+    place = slice(y0, y0 + H), slice(x0 + 300, x0 + 300 + W)
+    before = sharp(st.canvas[place])
+    states = [st.add(big[100:100 + H, 400:400 + W]) for _ in range(40)]
+    assert stitch.ADDED in states and st.pieces == pieces          # content replaced, and no new piece
+    assert sharp(st.canvas[place]) > before * 1.1
+    assert np.abs(st.canvas[place].astype(int) - big[100:100 + H, 400:400 + W]).mean() < 6
+
+
+def test_a_view_at_rest_that_is_sharper_in_one_part_replaces_that_part():
+    # Only the left half of the stitched area is soft. The whole view is not much sharper,
+    # but its left half is.
+    big = scene()
+    mixed = big.copy()
+    mixed[:, :400 + W // 2] = cv2.GaussianBlur(big, (0, 0), 3)[:, :400 + W // 2]
+    st = run(mixed, [(100, 100), (700, 100)])
+    x0, y0, _, _ = st.bounds
+    left = slice(y0 + 20, y0 + H - 20), slice(x0 + 320, x0 + 300 + W // 2 - 40)
+    right = slice(y0 + 20, y0 + H - 20), slice(x0 + 300 + W // 2 + 40, x0 + 280 + W)
+    soft_left, sharp_right = sharp(st.canvas[left]), st.canvas[right].copy()
+    for _ in range(40):
+        st.add(big[100:100 + H, 400:400 + W])
+    assert sharp(st.canvas[left]) > soft_left * 1.5
+    assert np.abs(st.canvas[right].astype(int) - sharp_right).mean() < 2     # the sharp half stays
+
+
+def test_a_view_at_rest_that_is_softer_changes_nothing():
+    big = scene()
+    st = run(big, [(100, 100), (700, 100)])
+    before = st.result()
+    soft = cv2.GaussianBlur(big, (0, 0), 1.5)
+    states = [st.add(soft[100:100 + H, 400:400 + W]) for _ in range(40)]
+    assert stitch.ADDED not in states[1:]
+    assert np.array_equal(st.result(), before)
+
+
+def test_a_check_at_rest_corrects_the_tracked_position():
+    big = scene()
+    soft = cv2.GaussianBlur(big, (0, 0), 0.8)
+    st = run(soft, [(100, 100), (700, 100)])
+    for _ in range(3):
+        st.add(soft[100:100 + H, 400:400 + W])
+    st.pos = st.prev_pos = (st.pos[0] + 7, st.pos[1] - 5)           # the drift of the estimate
+    for _ in range(20):
+        st.add(big[100:100 + H, 400:400 + W])
+    assert abs(st.pos[0] - 300) <= 2 and abs(st.pos[1]) <= 2
+
+
 def test_a_soft_frame_is_not_pasted_and_the_state_says_focus():
     big = scene()
     soft = cv2.GaussianBlur(big, (0, 0), 4)

@@ -7,6 +7,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **Stitching** replaces soft content with a sharper view more often. Hold the view on an area that is a little soft: when the focus is better now, the app replaces each part that is sharper. Before, the whole view had to be much sharper.
 - **Stitching** finds the position again on any stitched area. Before, you had to move the part back to the last piece exactly, and stitching looked as if it had stopped.
 - **Stitching** puts a piece into the large picture only when its fine details fit the stitched picture surely. Before, a piece could go to a wrong place after a fast move. Now the app leaves a hole, and you move back to fill it.
 - **Stitching** waits for the focus. A microscope with autofocus gives soft pictures for a moment after each move. The app does not use them.
