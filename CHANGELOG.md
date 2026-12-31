@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The live picture is faster: the window shows about two times as many pictures in a second.
+- The window no longer stops while a large video goes into a project, and the row of pictures at the bottom updates faster after a snapshot.
 - **Show height map** is now next to **Start focus stack**, to make room in the Capture tab.
 - **Tour**: the frame around a control has the accent colour in a light theme. Before, it was yellow in each theme, which is hard to see on a light window.
 

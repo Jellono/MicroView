@@ -497,6 +497,12 @@ def build_lut(p):
     return lut
 
 
+@functools.lru_cache(2)
+def peaking_picture(shape):
+    """Return a picture of this shape in the red of focus peaking. It is kept, so do not change it."""
+    return np.full(shape, (40, 40, 255), np.uint8)
+
+
 def adjust(img, p):
     """Apply all image adjustments to a BGR image. Never changes the input.
 
@@ -549,8 +555,9 @@ def adjust(img, p):
     if p["peaking"]:
         g = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (3, 3), 0)
         edge = cv2.convertScaleAbs(cv2.Laplacian(g, cv2.CV_16S, ksize=3))
-        img = img.copy()
-        img[edge > p["peak_level"]] = (40, 40, 255)
+        # OpenCV copies with a mask many times faster than NumPy sets the pixels of a mask.
+        sharp = cv2.compare(edge, float(p["peak_level"]), cv2.CMP_GT)
+        img = cv2.copyTo(peaking_picture(img.shape), sharp, img.copy())
     return img
 
 
@@ -595,7 +602,7 @@ def focus_score(img):
     """
     h, w = img.shape[:2]
     g = cv2.cvtColor(img[h // 4:h * 3 // 4, w // 4:w * 3 // 4], cv2.COLOR_BGR2GRAY)
-    return float(cv2.Laplacian(g, cv2.CV_16S).std()) ** 2
+    return float(cv2.meanStdDev(cv2.Laplacian(g, cv2.CV_16S))[1][0, 0]) ** 2
 
 
 def white_balance(img, xy=None):
@@ -1584,7 +1591,8 @@ class Engine(threading.Thread):
                     plain, valid = self.check_reference(self.unmoved, still is None)
                     self.plain = plain
                     self.focus = focus_score(img)
-                    self.hist = [cv2.calcHist([self.plain[::4, ::4]], [c], None, [64], [0, 256]).ravel()
+                    few = np.ascontiguousarray(self.plain[::4, ::4])      # one copy, not one for each colour
+                    self.hist = [cv2.calcHist([few], [c], None, [64], [0, 256]).ravel()
                                  for c in range(3)]
                     ref = self.ref
                     if self.show_ref and ref is not None and ref.shape == plain.shape:
@@ -1793,6 +1801,7 @@ class App:
         self.log_seen = self.log_last = None  # the settings in the log, and those of the last look, see log_settings()
         self.log_t = 0.0                  # the time of that last look
         self.sync_busy, self.sync_t = False, 0.0
+        self.small = {}                   # the small pictures of the gallery. Only the file-work thread uses it.
         self.discard = False              # True while closing a project without saving its settings
         self.unsaved, self.unsaved_t = False, 0.0     # what the badge shows, and when it was last checked
         self.new_release = None           # the newer release that GitHub has, see check_update()
@@ -3158,7 +3167,12 @@ class App:
         interp = cv2.INTER_AREA if s < 1 else cv2.INTER_NEAREST if s >= 4 else cv2.INTER_LINEAR
         crop = cv2.cvtColor(cv2.resize(img[y0:y1, x0:x1], size, interpolation=interp), cv2.COLOR_BGR2RGB)
         # Keep the PhotoImage in an attribute. Tk shows nothing when Python frees the object.
-        self.photo = ImageTk.PhotoImage(Image.fromarray(crop))
+        # A new PhotoImage for each frame is slow, so the pixels go into the one that is there.
+        im = Image.fromarray(crop)
+        if self.photo is not None and (self.photo.width(), self.photo.height()) == im.size:
+            self.photo.paste(im)
+        else:
+            self.photo = ImageTk.PhotoImage(im)
         self.cv.itemconfig(self.img_item, image=self.photo, state="normal")
         self.cv.coords(self.img_item, self.ox + x0 * s, self.oy + y0 * s)
         items = self.mark_items((x0, y0, x1, y1))
@@ -4457,14 +4471,21 @@ class App:
         def work():
             """File-work thread: return [(path, small picture)], newest first. Skip files that cannot be read."""
             files = [p for p in folder.glob("*") if p.suffix.lower() in (".png", ".jpg")] if folder.is_dir() else []
-            out = []
+            out, kept = [], {}
             for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:16]:
                 try:
-                    with Image.open(p) as im:
-                        im.thumbnail((124, 74))
-                        out.append((p, im.convert("RGB")))
+                    st = p.stat()
+                    key = (p, st.st_mtime_ns, st.st_size)     # a changed file has a different key
+                    small = self.small.get(key)
+                    if small is None:
+                        with Image.open(p) as im:
+                            im.thumbnail((124, 74))
+                            small = im.convert("RGB")
+                    kept[key] = small
+                    out.append((p, small))
                 except OSError:
                     log.warning("no thumbnail for %s", p.name)
+            self.small = kept             # only the pictures of the strip stay in memory
             return out
 
         def show(items):
@@ -5454,6 +5475,7 @@ class App:
         """
         if self.closing:
             return
+        began = time.perf_counter()
         try:
             while True:
                 try:
@@ -5480,7 +5502,8 @@ class App:
         except Exception:
             log.exception("update")
             self.say(f"Something went wrong (details in {paths.LOG_NAME}: Project > File locations)", True)
-        self.root.after(15, self.tick)
+        # The work of this call is a part of the 15 ms. The window always gets 2 ms for clicks and keys.
+        self.root.after(max(2, 15 - int(1000 * (time.perf_counter() - began))), self.tick)
 
     def slow_update(self):
         """The updates that do not need to run for every frame. tick() calls this five times a second.

@@ -24,6 +24,9 @@ Main parts, in order
 Threads
     The app calls a Project from the UI thread and from its one file-work thread.
     Both use the same SQLite connection, so every database call holds self.lock.
+    A large file is stored and written piece by piece, and the lock is free between two
+    pieces. So the window never waits for a whole video. One thread stores the files, so
+    no other call changes a file in the meantime.
 
 Author: David Libby
 """
@@ -170,6 +173,8 @@ class Project:
                 self.set("created", datetime.now().strftime("%Y-%m-%d %H:%M"))
             elif self.db.execute("PRAGMA application_id").fetchone()[0] != APP_ID:
                 raise ProjectError("this is not a Micro View project")
+            else:
+                self._drop_loose_pieces()
         except sqlite3.DatabaseError as e:
             self.db.close()
             raise ProjectError("this is not a Micro View project") from e
@@ -181,6 +186,13 @@ class Project:
         # is made lower case first because Windows paths do not depend on case.
         key = hashlib.sha1(str(self.path).lower().encode("utf-8")).hexdigest()[:16]
         self.work = Path(tempfile.gettempdir()) / "MicroView" / key
+
+    def _drop_loose_pieces(self):
+        """Remove pieces without a file. A crash during store() can leave them."""
+        loose = "FROM chunks WHERE file_id NOT IN (SELECT id FROM files)"
+        if self.db.execute(f"SELECT 1 {loose} LIMIT 1").fetchone():
+            with self.db:
+                self.db.execute(f"DELETE {loose}")
 
     # ---- name, notes and settings
     def get(self, key, default=""):
@@ -250,32 +262,59 @@ class Project:
         Returns True when the file is stored. Returns False when the file cannot be read now.
         The caller then tries again on a later sync().
         """
+        # The new pieces get a file number that no file has yet. They stay invisible until the last
+        # step gives this number to the file. So the project has the complete older copy until the
+        # new copy is complete, also after a crash, and the lock is free between two pieces.
+        fid = seq = 0
         try:
             st, thumb = path.stat(), _thumb(path)
-            # One transaction covers the whole file. If the read fails part way, SQLite rolls
-            # back, and the project keeps the older copy complete.
-            # A file that is already known keeps its row (and so its id, its "added" time and
-            # its note). Only its pieces and its size, time and preview are replaced.
-            with open(path, "rb") as fh, self.lock, self.db:
-                row = self.db.execute("SELECT id FROM files WHERE name = ?", (name,)).fetchone()
-                if row:
-                    fid = row[0]
-                    self.db.execute("DELETE FROM chunks WHERE file_id = ?", (fid,))
-                    self.db.execute("UPDATE files SET size = ?, mtime = ?, thumb = ? WHERE id = ?",
-                                    (st.st_size, st.st_mtime_ns, thumb, fid))
-                else:
-                    fid = self.db.execute(
-                        "INSERT INTO files (name, kind, size, mtime, added, thumb) VALUES (?, ?, ?, ?, ?, ?)",
-                        (name, kind_of(name), st.st_size, st.st_mtime_ns,
-                         datetime.now().strftime("%Y-%m-%d %H:%M:%S"), thumb)).lastrowid
-                # Read and store one piece at a time, so memory use stays at CHUNK bytes.
-                seq = 0
-                while data := fh.read(CHUNK):
-                    self.db.execute("INSERT INTO chunks VALUES (?, ?, ?)", (fid, seq, data))
+            with open(path, "rb") as fh:
+                while data := fh.read(CHUNK):                 # memory use stays at CHUNK bytes
+                    fid = self._add_piece(fid, seq, data)
                     seq += 1
+            with self.lock, self.db:
+                row = self.db.execute("SELECT id FROM files WHERE name = ?", (name,)).fetchone()
+                fid = fid or self._free_id()                  # an empty file has no pieces
+                # A file that is already known keeps its "added" time and its note.
+                if row:
+                    self.db.execute("DELETE FROM chunks WHERE file_id = ?", row)
+                    self.db.execute("UPDATE files SET id = ?, size = ?, mtime = ?, thumb = ? WHERE id = ?",
+                                    (fid, st.st_size, st.st_mtime_ns, thumb, row[0]))
+                else:
+                    self.db.execute(
+                        "INSERT INTO files (id, name, kind, size, mtime, added, thumb) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (fid, name, kind_of(name), st.st_size, st.st_mtime_ns,
+                         datetime.now().strftime("%Y-%m-%d %H:%M:%S"), thumb))
             return True
-        except OSError:                   # still being written, or open in another program: try again later
-            return False
+        except BaseException as e:
+            if seq:
+                with self.lock, self.db:
+                    self.db.execute("DELETE FROM chunks WHERE file_id = ?", (fid,))
+            if isinstance(e, OSError):    # still being written, or open in another program: try again later
+                return False
+            raise
+
+    def _free_id(self):
+        """Return a file number that no file and no piece uses. The caller holds the lock."""
+        return self.db.execute("SELECT MAX((SELECT COALESCE(MAX(id), 0) FROM files), "
+                               "(SELECT COALESCE(MAX(file_id), 0) FROM chunks)) + 1").fetchone()[0]
+
+    def _add_piece(self, fid, seq, data):
+        """Store one piece of a file that is not in the files table yet. Returns the file number.
+
+        fid  the file number, or 0 for the first piece. The function then takes a free one.
+        """
+        with self.lock:
+            # SQLite must accept a piece without a file for this one statement. The setting can
+            # only change outside a transaction, and the lock keeps the other thread away.
+            self.db.execute("PRAGMA foreign_keys = OFF")
+            try:
+                with self.db:
+                    fid = fid or self._free_id()
+                    self.db.execute("INSERT INTO chunks VALUES (?, ?, ?)", (fid, seq, data))
+            finally:
+                self.db.execute("PRAGMA foreign_keys = ON")
+        return fid
 
     def _write(self, name, target):
         """Write one file of the project to the path target, piece by piece.
@@ -286,12 +325,19 @@ class Project:
         """
         with self.lock:
             row = self.db.execute("SELECT id, mtime FROM files WHERE name = ?", (name,)).fetchone()
-            if not row:
-                raise ProjectError(f"{name} is not in the project")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            with open(target, "wb") as fh:
-                for (data,) in self.db.execute("SELECT data FROM chunks WHERE file_id = ? ORDER BY seq", (row[0],)):
-                    fh.write(data)
+        if not row:
+            raise ProjectError(f"{name} is not in the project")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with open(target, "wb") as fh:
+            seq = -1
+            while True:                   # the lock is free while the disk works
+                with self.lock:
+                    piece = self.db.execute("SELECT seq, data FROM chunks WHERE file_id = ? AND seq > ? "
+                                            "ORDER BY seq LIMIT 1", (row[0], seq)).fetchone()
+                if piece is None:
+                    break
+                seq = piece[0]
+                fh.write(piece[1])
         return row[1]
 
     def restore(self):
