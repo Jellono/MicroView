@@ -20,5 +20,5 @@ Start the app with the file microview.pyw in the folder above this one, or with
 Author: David Libby
 """
 
-__version__ = "1.8.2"
+__version__ = "1.8.3"
 __author__ = "David Libby"
