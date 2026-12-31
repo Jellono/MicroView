@@ -5,6 +5,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [1.8.4] - 2026-12-31
+
+Versions 1.8.2 and 1.8.3 were not released. Their changes are in this version.
+
 ### Added
 
 - **Start watching** (Capture tab): the app takes a snapshot by itself when a set part of the picture changes, for example when you put a new part below the lens. Type the change in percent. The app waits until the picture is still, and it does not save the empty view again. The button shows the change now and the number of snapshots. The pictures go into the capture folder, or into the open project.
@@ -195,9 +199,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - First release: live view, image adjustments, calibrated measuring, capture, inspection log and compare, with a guided tour, animated tips and F1 help.
 
-[1.5.0]: https://github.com/Jellono/MicroView/compare/v1.4.0...v1.5.0
-[1.4.0]: https://github.com/Jellono/MicroView/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/Jellono/MicroView/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/Jellono/MicroView/compare/v1.1.0...v1.2.0
-[1.1.0]: https://github.com/Jellono/MicroView/compare/v1.0.0...v1.1.0
-[1.0.0]: https://github.com/Jellono/MicroView/releases/tag/v1.0.0
+[Unreleased]: https://github.com/Jellono/MicroView/compare/v1.8.4...main
+[1.8.4]: https://github.com/Jellono/MicroView/compare/v1.8.1...v1.8.4
+[1.8.1]: https://github.com/Jellono/MicroView/compare/v1.8.0...v1.8.1
+[1.8.0]: https://github.com/Jellono/MicroView/compare/v1.7.1...v1.8.0
+[1.7.1]: https://github.com/Jellono/MicroView/compare/v1.7.0...v1.7.1
+[1.7.0]: https://github.com/Jellono/MicroView/compare/v1.6.0...v1.7.0
+[1.6.0]: https://github.com/Jellono/MicroView/compare/v1.4.0...v1.6.0
+[1.4.0]: https://github.com/Jellono/MicroView/releases/tag/v1.4.0

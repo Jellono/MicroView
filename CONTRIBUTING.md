@@ -109,13 +109,14 @@ GitHub builds `MicroView-Setup-<version>.exe` when the maintainer pushes a versi
 
 ## The project file format
 
-A project (`.mvproj`) is one SQLite database with three tables:
+A project (`.mvproj`) is one SQLite database with four tables:
 
 | Table | Contents |
 |---|---|
 | `meta` | Name, notes, creation date and the settings (as JSON) |
 | `files` | One row for each file: name, kind, size, date, note and a small preview |
 | `chunks` | The bytes of each file, in pieces of 4 MB |
+| `log` | The project log: time, user, action and detail |
 
 While a project is open, its files are also unpacked in a temporary work folder, so other programs can open them. The project file is always the master copy.
 
