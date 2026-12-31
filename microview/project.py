@@ -19,7 +19,7 @@ Main parts, in order
                     file types, and the database layout (SCHEMA).
     2. Helpers      kind_of, fmt_size, free_path and _thumb.
     3. Project      one open project file: name, notes and settings first, then
-                    the files, then backup and close.
+                    the files, then the log, backup and close.
 
 Threads
     The app calls a Project from the UI thread and from its one file-work thread.
@@ -47,7 +47,7 @@ CHUNK = 4 << 20                           # files are stored in 4 MB pieces, so 
 PICTURES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".gif"}
 VIDEOS = {".mp4", ".avi", ".mov", ".mkv", ".wmv"}
 
-# The database layout. It has three tables.
+# The database layout. It has four tables. The fourth one, "log", is in LOG_TABLE below.
 #   meta    one row per named value: the project name, the creation date, the notes
 #           and the settings (as one JSON text).
 #   files   one row per file. "name" is the path inside the project, with forward
@@ -67,6 +67,13 @@ CREATE TABLE files (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, kind TEXT
                     mtime INTEGER NOT NULL, added TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', thumb BLOB);
 CREATE TABLE chunks (file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE, seq INTEGER NOT NULL,
                      data BLOB NOT NULL, PRIMARY KEY (file_id, seq)) WITHOUT ROWID;
+"""
+# The log of the user actions, see microview/actionlog.py. AUTOINCREMENT never gives a number again.
+# A project of version 1.8.2 or older has no such table. It gets one with its first entry, and an
+# older version of the app ignores the table.
+LOG_TABLE = """
+CREATE TABLE IF NOT EXISTS log (id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT NOT NULL, user TEXT NOT NULL,
+                                action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '')
 """
 
 
@@ -413,6 +420,21 @@ class Project:
             if parent != self.work and not any(parent.iterdir()):
                 parent.rmdir()
         return failed
+
+    # ---- the log of the user actions
+    def add_log(self, entry):
+        """Add one entry of actionlog.entry() to the log. There is no function to change or remove an entry."""
+        with self.lock, self.db:
+            self.db.execute(LOG_TABLE)
+            self.db.execute("INSERT INTO log (time, user, action, detail) VALUES (?, ?, ?, ?)", entry)
+
+    def log(self):
+        """Return all entries of the log as tuples (time, user, action, detail), the newest first."""
+        with self.lock:
+            if not self.db.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'log'").fetchone():
+                return []                 # a project of an older version, without an entry yet
+            rows = self.db.execute("SELECT time, user, action, detail FROM log ORDER BY id DESC").fetchall()
+        return [tuple(map(str, r)) for r in rows]
 
     def backup(self, target):
         """Save a complete copy of the project file to the path target. Replaces a file that is there.

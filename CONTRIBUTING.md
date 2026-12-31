@@ -54,6 +54,7 @@ python -m microview
 | `microview/app.py` | The main window, the camera and engine threads, and all tools |
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
+| `microview/actionlog.py` | The project log: the name of the signed-in user, the entries and the changed settings |
 | `microview/calibration.py` | Calibration grid PDFs |
 | `microview/analysis.py` | Image analysis: edge snap, object count, lens correction, code reader, difference, PDF report |
 | `microview/stitch.py` | Live stitching: joins the frames of a moving part into one picture |
@@ -67,6 +68,8 @@ python -m microview
 | `tools/make_wiki.py` | Builds the wiki pages |
 | `tools/stitch_sim.py` | Simulates a microscope in the hand and measures stitching: the error of each piece in pixels, the sharpness and the time |
 | `tests/` | Automated tests |
+
+When you add an action that changes a project, call `App.record()` when the action is done, so the project log has it. A new setting goes into the log by itself. Add its name to `SETTINGS` in `microview/actionlog.py`.
 
 When you add a control, also add its tip to `TIPS` in `microview/help.py` and its entry to `docs/guide.html`.
 

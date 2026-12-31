@@ -137,7 +137,7 @@ def test_the_button_is_locked_while_the_app_joins_the_pieces(fails):
         stitch, joining, stitch_btn = {"st": Joined()}, None, Button()
         eng = type("Eng", (), {"adj": dict(app.DEFAULT_ADJ), "still": None})()
         uiq = type("Queue", (), {"put": staticmethod(lambda f: jobs.append(f))})()
-        mark_dirty = say = mmpp = lambda self, *a, **k: None
+        mark_dirty = say = mmpp = record = lambda self, *a, **k: None
 
         def show_still(self, img, mmpp, name):
             shown.append(img)

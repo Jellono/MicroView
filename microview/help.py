@@ -608,7 +608,8 @@ YELLOW_BGR = (63, 210, 255)               # the colour YELLOW in the blue, green
 # control -> (title, explanation, animation or None)
 TIPS = {
     "Project": ("Project", "Keeps a job together in one file: settings, calibrations, pictures and videos. "
-                "Create, open, save or close a project here. File locations shows where the app keeps its files. "
+                "Create, open, save or close a project here. Project log shows who did what. File locations shows "
+                "where the app keeps its files. "
                 "Theme changes the colours of the app.", None),
     "project_badge": ("Open project", "Green when a project is open. Click to see and manage its files.", None),
     "Snapshot": ("Snapshot  (S)", "Saves the picture you see now. Marks and the scale bar are included unless you turn "
@@ -860,7 +861,8 @@ TOUR = [
      "what changed.", "compare"),
     (None, "Project", "Keep a job in a project", "A project is one file with your settings, calibrations, "
      "pictures and videos. Click Project to create or open one. The project you had open comes back when you start "
-     "the app, and the green badge at the top right shows its name.", None),
+     "the app, and the green badge at the top right shows its name. Project log in the same menu shows who did "
+     "what.", None),
     (None, "Picture tips", "Picture tips", "Rest the mouse on any control for a tip like this, shown on your own live "
      "picture. Untick this box if you'd rather not see them.", "brightness"),
     (None, "Help", "Help when you need it", "Press F1 at any time. The guide opens at whatever the mouse is over or "

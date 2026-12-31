@@ -119,7 +119,10 @@ class Window:
     def say(self, text, warn=False, secs=5):
         self.said.append((text, warn))
 
-    def snap(self, done=None):
+    def record(self, action, detail=""):
+        """The project log has its own tests."""
+
+    def snap(self, done=None, why=""):
         self.snaps += 1
         return self.path and SimpleNamespace(name=self.path)
 

@@ -92,6 +92,9 @@ class Window:
     def say(self, text, warn=False, secs=5):
         self.said.append((text, warn))
 
+    def record(self, action, detail=""):
+        """The project log has its own tests."""
+
     def background(self, work, done):
         try:
             res = work()
