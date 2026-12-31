@@ -10,6 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - **Start watching** (Capture tab): the app takes a snapshot by itself when a set part of the picture changes, for example when you put a new part below the lens. Type the change in percent. The app waits until the picture is still, and it does not save the empty view again. The button shows the change now and the number of snapshots. The pictures go into the capture folder, or into the open project.
 - **Project log** (Project menu): each project has a log of the user actions. It shows the time, the name of the user who is signed in to Windows, Linux or macOS, the action and the detail. You can search it, select one user, and export it for a spreadsheet. The log is in the project file, so a copy of the project has it too.
 
+### Security
+
+- The app checks a project from another person better before it uses the files and the settings in it. Open a project of a person that you do not know only with this version or a newer one.
+- **Open** in the **Project files** window asks first when the file is not a picture, a video, or a PDF, TXT or CSV file. Such a file can hold a program.
+- The app reads only PNG, JPG, BMP, TIFF, WebP and GIF pictures. A picture that is damaged or too large no longer stops the save of the other files in a project.
+- A report shows only pictures from its own folder.
+- The app starts a downloaded setup program only when GitHub gives its checksum and the checksum is correct.
+- The app needs Pillow 13 or newer. If you run the app from the source files, run `python -m pip install -r requirements.txt` one time.
+
 ### Changed
 
 - **Show height map** is now next to **Start focus stack**, to make room in the Capture tab.

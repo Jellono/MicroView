@@ -54,6 +54,7 @@ python -m microview
 | `microview/app.py` | The main window, the camera and engine threads, and all tools |
 | `microview/help.py` | Tooltips, the guided tour and the Help menu |
 | `microview/project.py` | Project files (SQLite) |
+| `microview/pictures.py` | Opens a picture file. Use it for each picture from a file: it reads only the types of the app and refuses a damaged picture |
 | `microview/actionlog.py` | The project log: the name of the signed-in user, the entries and the changed settings |
 | `microview/calibration.py` | Calibration grid PDFs |
 | `microview/analysis.py` | Image analysis: edge snap, object count, lens correction, code reader, difference, PDF report |

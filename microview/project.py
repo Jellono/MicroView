@@ -17,9 +17,15 @@ How this file fits with the other files
 Main parts, in order
     1. Constants    the file extension, the file marker, the chunk size, the
                     file types, and the database layout (SCHEMA).
-    2. Helpers      kind_of, fmt_size, free_path and _thumb.
+    2. Helpers      kind_of, fmt_size, clean_name, free_path and _thumb.
     3. Project      one open project file: name, notes and settings first, then
                     the files, then the log, backup and close.
+
+Projects from other people
+    A project file can come from anyone, so its content is not trusted. The names of its
+    files become paths on this computer. A name such as "../x" would lead out of the work
+    folder. So __init__() gives each unsafe name a safe one before anything uses it, and
+    the functions that write or delete a file check the name again (see _place()).
 
 Threads
     The app calls a Project from the UI thread and from its one file-work thread.
@@ -31,6 +37,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -39,13 +46,19 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from PIL import Image
+from .pictures import open_picture
 
 EXT = ".mvproj"
 APP_ID = 0x4D56504A                       # marks the file as a Micro View project
 CHUNK = 4 << 20                           # files are stored in 4 MB pieces, so a long video is no problem
 PICTURES = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp", ".gif"}
 VIDEOS = {".mp4", ".avi", ".mov", ".mkv", ".wmv"}
+# Characters that a file name on Windows cannot have. A colon also opens a hidden part of a file there.
+BAD_CHARS = re.compile(r'[<>:"|?*]')
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+# Names that Windows gives to devices, also with an extension: "nul.txt" is the device NUL.
+DEVICES = re.compile(r"(con|prn|aux|nul|conin\$|conout\$|com[0-9\u00b9\u00b2\u00b3]|lpt[0-9\u00b9\u00b2\u00b3])"
+                     r" *(\..*)?", re.IGNORECASE)
 
 # The database layout. It has four tables. The fourth one, "log", is in LOG_TABLE below.
 #   meta    one row per named value: the project name, the creation date, the notes
@@ -97,6 +110,31 @@ def fmt_size(n):
     return f"{n:.2f} GB"
 
 
+def clean_name(name, windows=os.name == "nt"):
+    """Return a name for a file inside a project that cannot lead out of its folder.
+
+    name     the path inside the project, with forward slashes. It is not trusted.
+    windows  True also applies the rules of Windows for file names. The tests set it.
+
+    A safe name comes back without a change. So "clean_name(x) == x" tells if x is safe.
+    A project of a Linux computer can have a name that is only not possible on Windows,
+    for example "10:30.png". It becomes "10_30.png" there.
+    """
+    name = str(name)
+    if windows:
+        name = name.replace("\\", "/")
+    parts = []
+    for part in name.split("/"):
+        part = CONTROL_CHARS.sub("_", part)
+        if windows:
+            part = BAD_CHARS.sub("_", part).rstrip(". ")      # Windows ignores dots and spaces at the end
+            if DEVICES.fullmatch(part):
+                part = "_" + part
+        if part not in ("", ".", ".."):
+            parts.append(part)
+    return "/".join(parts) or "file"
+
+
 def free_path(folder, name):
     """Return a path in folder that is not in use yet: name, then name (2), name (3)...
 
@@ -118,12 +156,12 @@ def _thumb(path):
     if kind_of(path.name) != "Picture":
         return None
     try:
-        with Image.open(path) as im:
+        with open_picture(path) as im:
             im.thumbnail((240, 150))
             out = io.BytesIO()
             im.convert("RGB").save(out, "JPEG", quality=80)
             return out.getvalue()
-    except (OSError, ValueError):
+    except OSError:
         return None
 
 
@@ -170,6 +208,8 @@ class Project:
                 self.set("created", datetime.now().strftime("%Y-%m-%d %H:%M"))
             elif self.db.execute("PRAGMA application_id").fetchone()[0] != APP_ID:
                 raise ProjectError("this is not a Micro View project")
+            else:
+                self._clean_names()
         except sqlite3.DatabaseError as e:
             self.db.close()
             raise ProjectError("this is not a Micro View project") from e
@@ -181,6 +221,29 @@ class Project:
         # is made lower case first because Windows paths do not depend on case.
         key = hashlib.sha1(str(self.path).lower().encode("utf-8")).hexdigest()[:16]
         self.work = Path(tempfile.gettempdir()) / "MicroView" / key
+
+    def _clean_names(self):
+        """Give each file with an unsafe name a safe name that is not in use. The data stays."""
+        names = [r[0] for r in self.db.execute("SELECT name FROM files")]
+        used = {str(n).lower() for n in names}
+        with self.db:
+            for old in names:
+                new = clean_name(old)
+                if new == old:
+                    continue
+                path, n = Path(new), 2
+                while new.lower() in used:
+                    new = path.with_name(f"{path.stem} ({n}){path.suffix}").as_posix()
+                    n += 1
+                used.add(new.lower())
+                self.db.execute("UPDATE files SET name = ? WHERE name = ?", (new, old))
+
+    @staticmethod
+    def _place(folder, name):
+        """Return the path of a project file below folder. Raises ProjectError when the name leads out of it."""
+        if clean_name(name) != name:
+            raise ProjectError(f"the file name {name!r} is not safe")
+        return Path(folder) / name
 
     # ---- name, notes and settings
     def get(self, key, default=""):
@@ -319,7 +382,7 @@ class Project:
         self.work.mkdir(parents=True, exist_ok=True)
         tag.write_text(ident, "utf-8")
         for f in self.files():
-            target = self.work / f["name"]
+            target = self._place(self.work, f["name"])
             if not target.exists():
                 # sync() compares size and modification time. Give the new file the stored
                 # time. Some file systems round the time, so read it back and store the value
@@ -394,7 +457,8 @@ class Project:
         stored modification time.
         """
         for name in names:
-            target = free_path(Path(folder) / Path(name).parent, Path(name).name)
+            wanted = self._place(folder, name)
+            target = free_path(wanted.parent, wanted.name)
             mtime = self._write(name, target)
             os.utime(target, ns=(mtime, mtime))
         return len(names)
@@ -408,15 +472,16 @@ class Project:
         """
         failed = []
         for name in names:
+            path = self._place(self.work, name)
             try:
-                (self.work / name).unlink(missing_ok=True)
+                path.unlink(missing_ok=True)
             except OSError:
                 failed.append(name)       # open in another program
                 continue
             with self.lock, self.db:
                 self.db.execute("DELETE FROM files WHERE name = ?", (name,))
             self.removed = True
-            parent = (self.work / name).parent
+            parent = path.parent
             if parent != self.work and not any(parent.iterdir()):
                 parent.rmdir()
         return failed

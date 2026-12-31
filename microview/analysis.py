@@ -19,6 +19,7 @@ Contents:
     pdf_report        write the inspection report as a PDF file
 """
 import math
+import re
 from pathlib import Path
 from typing import NamedTuple
 
@@ -27,6 +28,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from . import align
+from .pictures import open_picture
 from .themes import REPORT_DIM, REPORT_EMPTY, REPORT_LINE, REPORT_PAGE, REPORT_TEXT, RESULTS
 
 
@@ -547,6 +549,16 @@ def _wrap(draw, text, font, width, lines):
     return [ln for ln in out if ln]
 
 
+def report_picture(name):
+    """Return the picture name of a line of the inspection log, or "" when it is not a plain file name.
+
+    The app writes only plain names into the log. A log from another person can have a path
+    or a network address. The report must not read from there.
+    """
+    name = name or ""
+    return name if re.fullmatch(r'[^/\\:*?"<>|\x00-\x1f]+', name) and name.strip(". ") else ""
+
+
 def pdf_report(rows, folder, out, title="Inspection report"):
     """Write the inspection report as a PDF file.
 
@@ -578,11 +590,11 @@ def pdf_report(rows, folder, out, title="Inspection report"):
             d.rectangle((x, y, x + cw, y + ch), outline=REPORT_LINE, width=2)
             box = (cw - 24, 290)
             try:
-                with Image.open(folder / r["picture"]) as im:
+                with open_picture(folder / report_picture(r["picture"])) as im:
                     im = im.convert("RGB")
                     im.thumbnail(box, Image.LANCZOS)
                     page.paste(im, (x + 12 + (box[0] - im.width) // 2, y + 12 + (box[1] - im.height) // 2))
-            except (OSError, ValueError):
+            except OSError:
                 d.rectangle((x + 12, y + 12, x + 12 + box[0], y + 12 + box[1]), fill=REPORT_EMPTY)
             ty = y + 12 + box[1] + 12
             for ln in _wrap(d, r["part"], head, cw - 24, 1):

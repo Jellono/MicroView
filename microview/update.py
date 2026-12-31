@@ -16,7 +16,8 @@ microview/paths.py). No function in this file touches them.
 Safety rules of this file
     - Only addresses of the Micro View repository on github.com are read. An address from
       the answer of GitHub is checked before it is used.
-    - A download is checked for its size, and for its SHA-256 sum when GitHub gives one.
+    - The app starts a setup program only when GitHub gives its SHA-256 sum and the sum is
+      correct. GitHub gives no sum for a source ZIP. The app checks its content instead.
     - A ZIP file can only write below the program folder. A file name that points
       outside it stops the update before one file is written.
     - Nothing here shows a window. The app (microview/app.py) asks the user first, and
