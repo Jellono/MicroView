@@ -201,6 +201,10 @@ def test_the_build_uses_fixed_files():
     for path in (ROOT / ".github" / "workflows").glob("*.yml"):
         for used in re.findall(r"uses: (\S+)", path.read_text("utf-8")):
             assert re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", used), used
+        # A command with ": " or " #" on the line of "run:" makes the file invalid or cuts the command.
+        # GitHub then starts no job, and the other checks stay green. Such a command needs "run: |".
+        for command in re.findall(r"^ *(?:- )?run: (.+)$", path.read_text("utf-8"), re.M):
+            assert ": " not in command and " #" not in command, f"{path.name}: {command}"
     build = (ROOT / "packaging" / "requirements-build.txt").read_text("utf-8")
     assert len(re.findall(r"^[\w-]+==\S+ ", build, re.M)) == len(re.findall(r"--hash=sha256:[0-9a-f]{64}", build)) >= 9
     needed = re.findall(r"^[\w-]+", (ROOT / "requirements.txt").read_text("utf-8"), re.M)
