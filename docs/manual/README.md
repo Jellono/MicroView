@@ -651,7 +651,7 @@ Click the green badge, or click **Project**, then **Project files…**
 |---|---|
 | **Add files…** | Copies pictures, videos or any other file into the project. |
 | **Export selected…** / **Export all…** | Copies files out to a folder. Files in that folder are never replaced. |
-| **Open** | Opens a picture in the app, so you can measure on it. Other files open in their own program. |
+| **Open** | Opens a picture in the app, so you can measure on it. Other files open in their own program. The app asks first when the file can hold a program. |
 | **Note…** | Adds a note to a file. The **Find** box searches names and notes. |
 | **Delete** | Removes the selected files from the project. |
 

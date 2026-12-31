@@ -94,6 +94,7 @@ from . import update as update_module
 from . import watch, websearch
 from .help import Help
 from .stitch import Stitcher
+from .pictures import open_picture
 from .project import EXT as PROJECT_EXT, Project, ProjectError, fmt_size, kind_of
 
 # The settings file and the log file are in the data folder of the user, never in the program
@@ -119,12 +120,17 @@ LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "
 log = logging.getLogger("microscope")
 # The Project log window shows at most so many entries, so it stays fast. The export has all of them.
 LOG_ROWS = 2000
+# Files of a project that open without a question, next to pictures and videos. Any other type can be a program.
+DOCUMENTS = (".pdf", ".txt", ".csv")
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
 # wb holds the white balance gains in the order blue, green, red, like the pixels of OpenCV.
 DEFAULT_ADJ = dict(brightness=0.0, contrast=1.0, gamma=1.0, saturation=1.0, sharpen=0.0,
                    denoise=0.0, clahe=0.0, wb=[1.0, 1.0, 1.0], mode="Normal",
                    peaking=False, peak_level=40.0)
+# The ends of the slider of each adjustment. A value from a file is kept between them too.
+ADJ_RANGES = dict(brightness=(-0.5, 0.5), contrast=(0.3, 3), gamma=(0.3, 3), saturation=(0, 3), sharpen=(0, 3),
+                  clahe=(0, 6), denoise=(0, 0.95), peak_level=(5, 120))
 MODES = ["Normal", "Greyscale", "Negative", "False colour", "Edges", "Red only", "Green only", "Blue only"]
 COMPARE = ["Off", "Split", "Blend", "Difference", "Highlight", "Blink"]
 # The colours of a measurement with a tolerance: inside it, and outside it.
@@ -1021,7 +1027,7 @@ def load_image(path):
     not what save_image() writes (for example a JPG comment from another program).
     Raises an exception when the file is not a picture that Pillow can read.
     """
-    with Image.open(path) as im:
+    with open_picture(path) as im:
         raw = im.info.get("microscope") or im.info.get("comment") or "{}"
         bgr = cv2.cvtColor(np.array(im.convert("RGB")), cv2.COLOR_RGB2BGR)
     try:
@@ -1045,7 +1051,7 @@ def load_areas(path, size):
     """
     out = []
     try:
-        with Image.open(path) as im:
+        with open_picture(path) as im:
             data = json.loads(im.info.get("microscope") or "{}").get("areas", [])
         for a in data:
             x0, y0, x1, y1 = (float(v) for v in a["box"])
@@ -1057,6 +1063,52 @@ def load_areas(path, size):
     return out
 
 
+def number(v):
+    """True for a normal number: not a truth value, not infinite and not "not a number"."""
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def checked_setting(key, value, default):
+    """Return the saved value of one setting when the app can use it, or default when not.
+
+    key      the name of the setting, see App.load_settings().
+    value    the value from a settings file or from a project. It is not trusted.
+    default  the value that is in use now. It has the correct type.
+
+    A wrong value would stop the app far from here, for example at each start with that
+    project. So each setting with a known set of values is checked against that set.
+    """
+    if number(default) and number(value):
+        value = type(default)(value)                          # JSON can hold 1 for 1.0
+    if type(value) is not type(default) or (isinstance(value, float) and not math.isfinite(value)):
+        return default
+    if key == "adj":
+        out = dict(default)
+        for k, v in value.items():
+            if k in ADJ_RANGES and k in out and number(v):
+                out[k] = float(min(max(v, ADJ_RANGES[k][0]), ADJ_RANGES[k][1]))
+            elif k == "wb" and k in out and isinstance(v, list) and len(v) == 3 and all(number(x) and x > 0 for x in v):
+                out[k] = [float(x) for x in v]
+            elif k == "peaking" and k in out and isinstance(v, bool) or k == "mode" and k in out and v in MODES:
+                out[k] = v
+        return out
+    if key == "show":
+        return default | {k: v for k, v in value.items() if k in default and isinstance(v, bool)}
+    if key == "orient":
+        good = len(value) == 2 and type(value[0]) is int and 0 <= value[0] <= 3 and isinstance(value[1], bool)
+        return value if good else default
+    if key == "cals":
+        return {n: c for n, c in value.items()
+                if isinstance(c, dict) and number(c.get("mm_per_px")) and c["mm_per_px"] > 0
+                and isinstance(c.get("res"), str)
+                and all(isinstance(c.get(k) or "", str) for k in ("camera", "camera_name", "note"))}
+    known = {"unit": UNITS, "fmt": ("png", "jpg")}.get(key)
+    pattern = {"res": r"[1-9]\d{1,4}x[1-9]\d{1,4}", "color": r"#[0-9a-fA-F]{6}"}.get(key)
+    if known and value not in known or pattern and not re.fullmatch(pattern, value):
+        return default
+    return value
+
+
 def merge_settings(cfg, saved, skip=()):
     """Copy saved values into cfg, but only known keys that still have the right type.
 
@@ -1065,16 +1117,13 @@ def merge_settings(cfg, saved, skip=()):
     skip   keys to leave alone. A project passes LOCAL_KEYS here.
 
     cfg is changed in place. A settings file can come from an older version or be edited by
-    hand. Taking only known keys of the right type means such a file cannot break the app.
-    "adj" and "show" are dicts themselves. They are merged key by key, so a key that a newer
-    version added keeps its default.
+    hand. checked_setting() leaves out what the app cannot use, so such a file cannot break
+    the app. "adj" and "show" are dicts themselves. They are merged key by key, so a key that
+    a newer version added keeps its default.
     """
     for k, v in saved.items():
-        if k in cfg and k not in skip and type(v) is type(cfg[k]):
-            if k in ("adj", "show"):
-                cfg[k].update({a: b for a, b in v.items() if a in cfg[k]})
-            else:
-                cfg[k] = v
+        if k in cfg and k not in skip:
+            cfg[k] = checked_setting(k, v, cfg[k])
 
 
 def fps_text(connected, fps, age):
@@ -2129,11 +2178,10 @@ class App:
         apply_cfg() can set all sliders in one loop.
         """
         self.sliders = {}
-        for key, label, lo, hi in (("brightness", "Brightness", -0.5, 0.5), ("contrast", "Contrast", 0.3, 3),
-                                   ("gamma", "Gamma", 0.3, 3), ("saturation", "Colour", 0, 3),
-                                   ("sharpen", "Sharpen", 0, 3), ("clahe", "Local contrast", 0, 6),
-                                   ("denoise", "Noise averaging", 0, 0.95)):
-            self.slider(f, key, label, lo, hi)
+        for key, label in (("brightness", "Brightness"), ("contrast", "Contrast"), ("gamma", "Gamma"),
+                           ("saturation", "Colour"), ("sharpen", "Sharpen"), ("clahe", "Local contrast"),
+                           ("denoise", "Noise averaging")):
+            self.slider(f, key, label, *ADJ_RANGES[key])
         self.head(f, "White balance")
         self.row(f, ("Auto", self.auto_white), ("Pick white…", lambda: self.arm("white")),
                  ("Reset", lambda: self.set_adj("wb", [1.0, 1.0, 1.0])))
@@ -2143,7 +2191,7 @@ class App:
         self.peaking = tk.BooleanVar(value=self.eng.adj["peaking"])
         self.check(f, "Focus peaking (sharp edges in red)", self.peaking,
                    lambda: self.set_adj("peaking", self.peaking.get()))
-        self.slider(f, "peak_level", "Peaking threshold", 5, 120)
+        self.slider(f, "peak_level", "Peaking threshold", *ADJ_RANGES["peak_level"])
         self.adj_opened = tk.BooleanVar(value=False)
         self.check(f, "Also adjust opened pictures", self.adj_opened, self.sync_still)
         self.row(f, ("Reset all adjustments", self.reset_adj))
@@ -2538,8 +2586,9 @@ class App:
                                    f"version {__version__}.\n\n{how}\n\nYour settings, pictures and projects "
                                    f"are not changed.\n\n{ask}", parent=self.root):
             return
-        if kind == "installer" and not rel.setup_url:
-            messagebox.showinfo("Micro View update", "This release has no setup program yet. The app opens the "
+        if kind == "installer" and not (rel.setup_url and rel.setup_sha):
+            why = "has no setup program yet" if not rel.setup_url else "has no checksum, so the app cannot check it"
+            messagebox.showinfo("Micro View update", f"This release {why}. The app opens the "
                                 "download page in your browser.", parent=self.root)
             kind = "manual"
         if kind == "manual":
@@ -4460,7 +4509,7 @@ class App:
             out = []
             for p in sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)[:16]:
                 try:
-                    with Image.open(p) as im:
+                    with open_picture(p) as im:
                         im.thumbnail((124, 74))
                         out.append((p, im.convert("RGB")))
                 except OSError:
@@ -4557,6 +4606,9 @@ class App:
         """
         with open(folder / "inspection_log.csv", newline="", encoding="utf-8-sig") as fh:
             rows = list(csv.DictReader(fh))
+        for r in rows:                    # a line that a person changed can have fewer values
+            r.update({k: r.get(k) or "" for k in ("time", "part", "result", "notes")},
+                     picture=analysis.report_picture(r.get("picture")))
         cards = "".join(
             f'<article><a href="{urllib.parse.quote(r["picture"])}"><img src="{urllib.parse.quote(r["picture"])}" '
             f'loading="lazy" alt=""></a><h2>{html.escape(r["part"])}</h2>'
@@ -4872,7 +4924,7 @@ class App:
             """
             try:
                 return proj.sync(skip)
-            except (sqlite3.Error, OSError):
+            except Exception:
                 log.exception("project sync")
                 return 0
 
@@ -5102,10 +5154,18 @@ class App:
         self.background(work, done)
 
     def project_open_file(self, name):
-        """Open one file of the project: a picture in the app for review, any other file in its standard program."""
+        """Open one file of the project: a picture in the app for review, any other file in its standard program.
+
+        "Open" can also start a program or a script, and the project can come from another
+        person. So the app asks first, except for a video and for a type in DOCUMENTS.
+        """
         path = self.project.work / name
         if kind_of(name) == "Picture":
             return self.open_image(path)
+        if kind_of(name) != "Video" and path.suffix.lower() not in DOCUMENTS and not messagebox.askyesno(
+                "Open project file", f"Open {name}?\n\nThis type of file can hold a program. Open it only when "
+                "you know where it comes from.", icon="warning", default="no", parent=self.ask_parent()):
+            return
         try:
             paths.open_path(path)
         except OSError as e:
@@ -5908,7 +5968,11 @@ class ProjectFiles:
             f = next((f for f in self.proj.files() if f["name"] == sel[0]), None)
             data = self.proj.thumb(sel[0])
             if data:
-                self.photo = ImageTk.PhotoImage(Image.open(io.BytesIO(data)))
+                try:
+                    with open_picture(io.BytesIO(data)) as im:
+                        self.photo = ImageTk.PhotoImage(im)
+                except OSError:
+                    log.warning("the preview of %s cannot be read", sel[0])
             if f:
                 text = (f"{f['name']}\n{f['kind']}, {fmt_size(f['size'])}\nAdded {f['added']}"
                         + (f"\n\nNote: {f['note']}" if f["note"] else ""))
