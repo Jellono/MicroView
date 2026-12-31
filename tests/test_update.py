@@ -60,6 +60,8 @@ def test_parse_version_refuses_text_that_is_not_a_version(text):
 
 
 def test_is_newer_compares_numbers_not_text():
+    assert update.is_newer("1.8.10", "1.8.9") and not update.is_newer("1.8.9", "1.8.10")
+    assert update.is_newer("1.8.100", "1.8.99") and not update.is_newer("1.8.99", "1.8.100")
     assert update.is_newer("1.10.0", "1.9.0")
     assert update.is_newer("v1.6.0", "1.5.0")
     assert not update.is_newer("1.5.0", "1.5.0")

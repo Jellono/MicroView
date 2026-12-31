@@ -664,6 +664,27 @@ More commands in the **Project** menu:
 - **Notes…** keeps a description of the job in the project.
 - **Recent projects** lists the last projects you used.
 
+### The project log
+
+The log shows who did what in a project, and when. The app writes it by itself while a project is open.
+
+1. Click **Project**, then **Project log…** The newest action is at the top.
+2. To search, type a word in the **Find** box.
+3. To see the actions of one person, select the name in the list.
+4. To use the list in a spreadsheet, click **Export log…**
+
+![The Project log window](img/project_log.png)
+
+- **User** is the name of the person who is signed in to Windows, Linux or macOS.
+- The log has captures, inspection results, marks, calibrations, the reference, changed settings, reports, and work with the project files.
+- A changed setting shows the old and the new value, for example `Contrast: 1 → 1.4`.
+- Zoom and other changes of the view are not in the log.
+- An older project gets a log when you open it. Actions before that are not in it.
+
+The app has no function to change or delete an entry. But a project is a normal database file, and a different program can change it. So do not use the log as legal proof.
+
+> **Caution:** The log has the names of the users, and it goes with each copy of the project. Think of that before you give a project to other people.
+
 ### Try the sample project
 
 1. Click **Project**, then **Open project…**

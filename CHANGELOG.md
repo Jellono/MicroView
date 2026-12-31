@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Added
 
 - **Start watching** (Capture tab): the app takes a snapshot by itself when a set part of the picture changes, for example when you put a new part below the lens. Type the change in percent. The app waits until the picture is still, and it does not save the empty view again. The button shows the change now and the number of snapshots. The pictures go into the capture folder, or into the open project.
+- **Project log** (Project menu): each project has a log of the user actions. It shows the time, the name of the user who is signed in to Windows, Linux or macOS, the action and the detail. You can search it, select one user, and export it for a spreadsheet. The log is in the project file, so a copy of the project has it too.
 
 ### Changed
 

@@ -11,6 +11,7 @@ How this file fits with the other files
                                It gets this module's functions through the "core" object.
     microview/calibration.py  writes the printable calibration grids (PDF).
     microview/project.py      the project file (*.mvproj), a SQLite file with settings and captures.
+    microview/actionlog.py    the log of the user actions in a project: the user name and the entries.
     microview/update.py       asks GitHub for a newer version and updates this copy of the app.
 
 Main parts, in order
@@ -23,6 +24,7 @@ Main parts, in order
     6. Worker threads   Camera reads frames. Engine makes the shown picture and records video.
     7. App              the window: layout, tools, capture, inspection, projects, compare.
     8. ProjectFiles     the window that lists the files of the open project.
+       ProjectLog       the window that lists the actions of the users in the open project.
     9. main             logging, the Tk root window and the start of App.
 
 Threads
@@ -84,7 +86,7 @@ except ImportError as e:                  # a .pyw has no console, so say it in 
                          "python -m pip install opencv-python-headless numpy pillow")
     sys.exit(1)
 
-from . import __version__, align, analysis, calibration, controls, paths, themes
+from . import __version__, actionlog, align, analysis, calibration, controls, paths, themes
 from . import help as help_module
 from . import single
 from . import stitch as stitch_module
@@ -115,6 +117,8 @@ REC_FPS = 25                              # frame rate of recorded videos
 LOCAL_KEYS = ("folder", "projects", "geometry", "toured", "project", "recent", "theme", "update_check",
               "microscope", "controls", "camera_names", "no_effect", "search_engine")
 log = logging.getLogger("microscope")
+# The Project log window shows at most so many entries, so it stays fast. The export has all of them.
+LOG_ROWS = 2000
 
 # The image adjustments at their neutral values. With these values adjust() changes nothing.
 # wb holds the white balance gains in the order blue, green, red, like the pixels of OpenCV.
@@ -1783,7 +1787,11 @@ class App:
         self.timer_left, self.rec_path = 0, None
         self.msg_until, self.closing, self.is_full = 0, False, False
         self.thumbs = []
-        self.project = self.base_cfg = self.files_win = None
+        self.project = self.base_cfg = self.files_win = self.log_win = None
+        self.user = actionlog.user_name()     # the signed-in user, for the project log
+        self.log_new = self.log_failed = False      # see write_log()
+        self.log_seen = self.log_last = None  # the settings in the log, and those of the last look, see log_settings()
+        self.log_t = 0.0                  # the time of that last look
         self.sync_busy, self.sync_t = False, 0.0
         self.discard = False              # True while closing a project without saving its settings
         self.unsaved, self.unsaved_t = False, 0.0     # what the badge shows, and when it was last checked
@@ -2850,14 +2858,20 @@ class App:
         self.eng.still = self.eng.undistort(self.cam.frame)
         self.freeze_btn.config(text="Go live", style="Go.TButton")
         self.eng.touch()
+        self.record("Picture frozen")
 
-    def go_live(self):
+    def go_live(self, by_user=True):
         """Show the live camera picture again (the L key).
+
+        by_user  False when the app itself does this, for example before a project closes. The
+                 project log then gets no entry.
 
         After a review this puts back the marks and the orientation the camera picture had.
         The marks of the opened picture are dropped.
         """
         self.cancel()
+        if by_user and self.eng.still is not None:
+            self.record("Back to the live picture")
         if self.review is not None:
             self.review, self.marks, self.eng.orient = None, self.live_marks, self.live_orient
             self.fit = True
@@ -2879,6 +2893,7 @@ class App:
         except Exception as e:
             return self.say(f"Can't open that picture: {e}", True)
         self.show_still(img, meta.get("mm_per_px"), Path(path).name)
+        self.record("Picture opened", Path(path).name)
 
     def show_still(self, img, mmpp, name):
         """Put a picture in view for review, in place of the camera picture.
@@ -2932,6 +2947,8 @@ class App:
         self.marks = [{**a, "pts": [fn(*p) for p in a["pts"]]} for a in self.marks]
         self.eng.orient, self.fit = (k % 4, fl), True
         self.eng.touch()
+        if self.review is not None:       # the rotation of the live picture is a setting, see log_settings()
+            self.record("Opened picture turned", actionlog.turned(self.eng.orient))
 
     def reconfigure(self):
         """Use the camera and the resolution chosen in the Capture tab. The camera thread connects again."""
@@ -3375,17 +3392,25 @@ class App:
         """Add a finished mark to the picture in view."""
         self.marks.append(a)
         self.mark_dirty()
+        self.record("Mark added", self.mark_text(a))
+
+    def mark_text(self, a):
+        """Return a mark as text for the project log: its type and its label, for example "Distance: 2.51 mm"."""
+        label = " ".join(p[2] for p in primitives(a, self.mmpp(), self.unit.get()) if p[0] == "text" and p[2])
+        return f"{a['type']}: {label}" if label else a["type"]
 
     def undo(self):
         """Drop the mark being drawn, or else remove the last finished mark (Ctrl+Z)."""
         if self.draft:
             self.draft = None
         elif self.marks:
-            self.marks.pop()
+            self.record("Mark removed", self.mark_text(self.marks.pop()))
         self.mark_dirty()
 
     def clear_marks(self):
         """Remove all marks from the picture in view (the Delete key)."""
+        if self.marks:
+            self.record("All marks removed", f"{len(self.marks)} mark(s)")
         self.marks.clear()
         self.cancel()
 
@@ -3428,8 +3453,10 @@ class App:
                 return self.say("No objects found. The objects must be clearly darker or brighter "
                                 "than the background.", True, 8)
             col = self.color.get()
-            for pts in outlines:
-                self.add_mark({"type": "Area", "pts": pts, "color": col})
+            # Not with add_mark(): one entry in the project log is enough for all outlines.
+            self.marks += [{"type": "Area", "pts": pts, "color": col} for pts in outlines]
+            self.mark_dirty()
+            self.record("Objects counted", f"{len(outlines)} {'bright' if bright else 'dark'} objects")
             areas = [abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))) / 2 for p in outlines]
             self.say(f"{len(outlines)} {'bright' if bright else 'dark'} objects. Mean area "
                      f"{fmt_area(sum(areas) / len(areas), self.mmpp(), self.unit.get())}. "
@@ -3450,6 +3477,7 @@ class App:
         except OSError as e:
             return self.say(f"Could not save the marks: {e}", True, 10)
         self.say(f"{len(self.marks)} mark(s) saved in {Path(p).name}")
+        self.record("Marks saved", f"{len(self.marks)} mark(s) in {p}")
 
     def load_template(self, path=None):
         """Put the marks of a saved file on the picture in view, in place of its marks.
@@ -3477,6 +3505,7 @@ class App:
         self.marks[:] = marks
         self.mark_dirty()
         self.say(f"{len(marks)} mark(s) loaded. Move the part until they fit.")
+        self.record("Marks loaded", f"{len(marks)} mark(s) from {p}")
 
     def lens_auto(self):
         """Find the lens correction from the live picture of a printed grid, and switch it on.
@@ -3518,6 +3547,7 @@ class App:
         depth, count = self.height
         self.show_still(analysis.height_picture(depth, count), self.mmpp(), "Height map (not saved yet)")
         self.say("Height map: blue is low, red is high. Press S to save it.", secs=10)
+        self.record("Height map shown")
 
     def read_code(self):
         """Read a QR code or a barcode in the picture and put its text in the Part box."""
@@ -3528,6 +3558,7 @@ class App:
             return self.say("No code found. Fill the view with the code, in focus.", True, 8)
         self.part.set(text.strip()[:80])
         self.say(f"Code read: {text.strip()[:60]}")
+        self.record("Code read", text.strip()[:80])
 
     def alarm_limit(self):
         """Return the alarm limit of the Compare tab in percent, or None when the box holds no number."""
@@ -3572,6 +3603,7 @@ class App:
         def done(pages):
             """UI thread, after the report is written: tell the user and open it."""
             self.say(f"PDF report saved: {pages} page(s)")
+            self.record("PDF report made", f"{pages} page(s)")
             self.refresh_gallery()
             try:
                 paths.open_path(out)
@@ -3593,6 +3625,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append("\n".join(rows))
         self.say(f"Copied {len(rows)} value(s)")
+        self.record("Values copied", f"{len(rows)} value(s)")
 
     def web_search(self):
         """Copy the picture to the clipboard and open the page of the chosen search engine.
@@ -3616,6 +3649,7 @@ class App:
             except OSError as e:
                 return self.say(f"The picture is copied, but {name} did not open: {e}", True, 10)
             self.say(f"Picture copied. On the {name} page: {hint}", secs=30)
+            self.record("Picture copied for a web search", name)
         self.background(lambda: websearch.copy(websearch.small(img), window), copied)
 
     def finish_cal(self, px):
@@ -3639,6 +3673,7 @@ class App:
         if self.review is not None:
             self.review_mmpp = mmpp
             self.mark_dirty()
+            self.record("Opened picture calibrated", f"{self.review}: {mmpp:.4g} mm per pixel")
             return self.say("Calibrated this picture")
         cals, (cam, cam_name), names = self.cfg["cals"], self.cam_ident(), self.cfg.get("camera_names", {})
         cam_name = camera_label(names, cam, cam_name)
@@ -3772,7 +3807,9 @@ class App:
             except OSError:
                 log.exception("could not open the calibration grid")
                 return self.say(f"Could not print or open {path}", True)
+            self.record("Calibration grid opened", kind)
             return self.say("The grid is open. Print it from there at 100% (Actual size)", secs=10)
+        self.record("Calibration grid printed" if verb == "print" else "Calibration grid opened", kind)
         self.say("Grid sent to your default printer. Check it with a ruler before you calibrate" if verb == "print"
                  else "The grid is open. Print it at 100% (Actual size)", secs=10)
 
@@ -3786,7 +3823,7 @@ class App:
         p.mkdir(parents=True, exist_ok=True)
         return p
 
-    def snap(self, folder=None, stem=None, quiet=False, done=None):
+    def snap(self, folder=None, stem=None, quiet=False, done=None, why=""):
         """Save the current picture; returns its path, or None when there is nothing to save.
 
         folder  where to save. Without it: the capture folder.
@@ -3795,6 +3832,7 @@ class App:
         quiet   True for the pictures of a time-lapse: no message, no flash, no gallery
                 update and no clean copy.
         done    a function without arguments to run on the UI thread after the file is written.
+        why     the reason, for the project log, when the user did not take the snapshot by hand.
 
         The function returns at once. Everything the file needs is collected here on the UI
         thread: the picture, the scale and the marks as they are now. The slow part (drawing
@@ -3816,6 +3854,7 @@ class App:
         meta = {"mm_per_px": self.mmpp()}
         items = self.mark_items() if self.burn_var.get() else []
         clean = self.clean_var.get() and bool(items) and not quiet
+        proj = None if quiet else self.project       # a time-lapse has one entry in the log, not one for each picture
 
         def work():
             """File-work thread: draw the marks in and write the picture, and the clean copy when asked."""
@@ -3823,6 +3862,7 @@ class App:
             save_image(path, burn(img, render_overlay(size, items)), meta)
             if clean:
                 save_image(path.with_stem(path.stem + "_clean"), img, meta)
+            self.write_log(proj, "Snapshot saved", f"{path.name}{', ' if why else ''}{why}")
 
         def after(_):
             """UI thread, after the file is written: tell the user, flash the canvas white, run done."""
@@ -3859,12 +3899,14 @@ class App:
         if self.watch:
             n, self.watch = self.watch.saved, None
             self.show_watch()
+            self.record("Watching stopped", f"{n} {'picture' if n == 1 else 'pictures'} saved")
             return self.say(f"Stopped watching. {n} {'picture' if n == 1 else 'pictures'} saved")
         limit = watch.read_limit(self.watch_box.get())
         if limit is None:
             return self.say(f"Type a change from {watch.LIMITS[0]:g} to {watch.LIMITS[1]:g} %", True)
         self.watch, self.watch_key, self.watch_next = watch.Watch(limit), None, 0.0
         self.show_watch()
+        self.record("Watching started", f"Snapshot at a change of {limit:g} %")
         self.say(f"Watching. A snapshot follows when more than {limit:g} % of the picture changes "
                  "and it is still again", secs=8)
 
@@ -3900,7 +3942,8 @@ class App:
         w.limit = watch.read_limit(self.watch_box.get()) or w.limit      # the user can change it at any time
         if w.look(f, time.monotonic()):
             change = w.now
-            path = self.snap(done=lambda: self.say(f"{change:.0f} % changed. Saved {path.name}", secs=8))
+            path = self.snap(done=lambda: self.say(f"{change:.0f} % changed. Saved {path.name}", secs=8),
+                             why=f"{change:.0f} % of the picture changed")
             if path is None:              # the folder is away. snap() told the user, so stop and leave its message
                 self.watch = None
             else:
@@ -3915,6 +3958,7 @@ class App:
         if self.eng.writer is not None:
             self.eng.stop_rec()
             self.rec_btn.config(text="Record", style="TButton")
+            self.record("Video saved", self.rec_path.name)
             return self.say(f"Saved {self.rec_path.name}")
         try:
             self.rec_path = self.folder() / datetime.now().strftime("%Y-%m-%d_%H-%M-%S_video.mp4")
@@ -3923,6 +3967,7 @@ class App:
         except (OSError, RuntimeError) as e:
             return self.say(str(e), True)
         self.rec_btn.config(text="Stop", style="Rec.TButton")
+        self.record("Video started", self.rec_path.name)
 
     def update_rec_overlay(self):
         """Give the engine the marks to draw into the video, when they changed.
@@ -3958,6 +4003,7 @@ class App:
             return self.say(f"Can't create the time-lapse folder: {e}", True, 10)
         self.lapse = dict(dir=d, every=every, left=count, n=0, next=time.time(), files=[])
         self.lap_btn.config(text="Stop time-lapse", style="Rec.TButton")
+        self.record("Time-lapse started", f"{d.name}: {count} picture(s), one each {every:g} s")
 
     def step_lapse(self):
         """Take the next time-lapse picture when it is due. tick() calls this while a time-lapse runs.
@@ -3990,6 +4036,7 @@ class App:
         L, self.lapse = self.lapse, None
         self.lap_btn.config(text="Start time-lapse", style="TButton")
         files = L["files"]
+        self.record("Time-lapse ended", f"{L['dir'].name}: {len(files)} picture(s)")
         if len(files) < 2:
             return
 
@@ -4028,7 +4075,7 @@ class App:
                 return self.say("Focus stacking needs the live picture", True)
             self.stack = dict(frames=[], next=0, orient=self.eng.orient)
             self.stack_btn.config(text="Finish focus stack", style="Rec.TButton")
-            return
+            return self.record("Focus stack started")
         st, self.stack = self.stack, None
         self.stack_btn.config(text="Start focus stack", style="TButton")
         frames = st["frames"]
@@ -4048,6 +4095,7 @@ class App:
             img, depth = result
             self.height = (depth, len(frames))
             self.show_still(img, mmpp, "Focus stack (not saved yet)")
+            self.record("Focus stack finished", f"{len(frames)} pictures")
             self.say("Focus stack ready. Press S to save it. Show height map shows the heights.", secs=10)
         self.background(merge, done)
 
@@ -4094,7 +4142,7 @@ class App:
                 return self.say("Stitching needs the live picture", True)
             self.stitch = dict(st=Stitcher(), frame=None, map=None, view=None, small=None, empty=None)
             self.stitch_btn.config(text="Finish stitching", style="Rec.TButton")
-            return
+            return self.record("Stitching started")
         s, self.stitch = self.stitch, None
         self.stitch_btn.config(text="Start stitching", style="TButton")
         self.mark_dirty()                 # remove the map from the canvas
@@ -4122,6 +4170,7 @@ class App:
         def done(img):
             """UI thread: show the large picture, with the scale that was in use at the finish."""
             self.show_still(img, mmpp, "Stitched picture (not saved yet)")
+            self.record("Stitching finished", f"{img.shape[1]} x {img.shape[0]} pixels")
             why = "The picture reached its largest size, so stitching finished. " if full else ""
             self.say(f"{why}Stitched picture ready: {img.shape[1]} x {img.shape[0]} pixels. Press S to save it.",
                      full, secs=30 if full else 10)
@@ -4259,7 +4308,7 @@ class App:
         use_theme(name)
         for w in self.root.winfo_children():          # also closes the Project files window and dialogs
             w.destroy()
-        self.files_win = self.controls_win = None
+        self.files_win = self.controls_win = self.log_win = None
         self.thumbs, self.photo, self.shown_seq = [], None, -1
         self.helper = Help(self, types.SimpleNamespace(**globals()))
         self.build()
@@ -4478,6 +4527,7 @@ class App:
             self.tally.config(text="This session:  " + "   ".join(f"{k} {v}" for k, v in self.counts.items()))
             self.note.delete("1.0", "end")
             self.say(f"{part}: {result} logged")
+            self.record("Inspection result", f"{part}: {result}" + (f". {note}" if note else ""))
         img = self.snap(done=logged)
 
     def report(self):
@@ -4489,6 +4539,7 @@ class App:
             return self.say("No inspections logged yet", True)
         except (OSError, KeyError) as e:
             return self.say(f"Could not create the report: {e}", True, 10)
+        self.record("Report made", path.name)
         try:
             paths.open_path(path)
         except OSError as e:
@@ -4705,7 +4756,7 @@ class App:
         if self.project and not self.close_project(quiet=True):
             return proj.close()
         if self.review is not None:
-            self.go_live()
+            self.go_live(by_user=False)
         self.sync_cfg()
         self.cfg.update(adj=dict(self.eng.adj), orient=list(self.eng.orient))
         self.base_cfg = copy.deepcopy(self.cfg)       # this computer's own settings, back in use after closing
@@ -4717,6 +4768,8 @@ class App:
         self.apply_cfg()
         self.show_project()
         self.save_settings()
+        self.log_seen = self.log_last = self.log_state()
+        self.record("Project created" if fresh else "Project opened", path)
         self.say(f"Opening the project '{proj.name}'…", secs=120)
         for w in self.gal.winfo_children():           # never leave capture-folder pictures up while the project loads
             w.destroy()
@@ -4762,11 +4815,13 @@ class App:
         if not self.ask_save("Close project"):
             return False
         if self.review is not None:
-            self.go_live()
+            self.go_live(by_user=False)
+        self.log_close()
         self.sync_cfg()
         self.save_settings()
-        if self.files_win:
-            self.files_win.close()
+        for win in (self.files_win, self.log_win):
+            if win:
+                win.close()
         name = proj.name
         # Run the last sync on the file-work thread and wait for it here. The job goes to the
         # end of the queue, so it starts only after all waiting saves are done. Waiting blocks
@@ -4850,11 +4905,7 @@ class App:
         proj = self.project
         if proj is None:
             return []
-        self.sync_cfg()
-        orient = self.eng.orient if self.review is None else self.live_orient
-        now = {k: v for k, v in {**self.cfg, "adj": self.eng.adj, "orient": list(orient)}.items()
-               if k not in LOCAL_KEYS}
-        out = []
+        now, out = self.project_settings(), []
         try:
             if json.loads(json.dumps(now)) != proj.settings:
                 out.append("settings (adjustments, calibrations or options)")
@@ -4865,6 +4916,13 @@ class App:
         except (sqlite3.Error, OSError):
             log.exception("project dirty check")
         return out
+
+    def project_settings(self):
+        """Return the settings that belong to the project, with the values that are on screen now."""
+        self.sync_cfg()
+        orient = self.eng.orient if self.review is None else self.live_orient
+        return {k: v for k, v in {**self.cfg, "adj": self.eng.adj, "orient": list(orient)}.items()
+                if k not in LOCAL_KEYS}
 
     def ask_save(self, title):
         """Warn about unsaved changes before the project closes. False when the user cancels.
@@ -4896,6 +4954,8 @@ class App:
         self.sync_cfg()
         self.save_settings()
         name = self.project.name
+        self.log_settings(now=True)       # before the entry "saved", so the log has the right order
+        self.record("Project saved")
         self.project_sync(lambda n: self.say(f"Project '{name}' saved"))
 
     def copy_project(self):
@@ -4915,14 +4975,20 @@ class App:
         self.sync_cfg()
         self.save_settings()
         self.say("Saving a copy…", secs=120)
-        self.background(lambda: (proj.sync(), proj.backup(p)),
-                        lambda _: self.say(f"Copy saved as {Path(p).name}", secs=8))
+
+        def work():
+            """File-work thread: take in the newest files, write the copy, and note it in the log of the original."""
+            proj.sync()
+            proj.backup(p)
+            self.write_log(proj, "Copy saved", p)
+        self.background(work, lambda _: self.say(f"Copy saved as {Path(p).name}", secs=8))
 
     def rename_project(self):
         """Ask for a new name for the project. The name is stored in the project. The file name stays."""
         n = simpledialog.askstring("Rename project", "Project name:", initialvalue=self.project.name,
                                    parent=self.root)
         if n and n.strip():
+            self.record("Project renamed", f"{self.project.name} → {n.strip()}")
             self.project.set("name", n.strip())
             self.show_project()
 
@@ -4943,6 +5009,7 @@ class App:
             """Store the notes and close the window. Skip the store when that project is not open any more."""
             if self.project is proj:
                 proj.set("notes", t.get("1.0", "end").strip())
+                self.record("Project notes changed")
                 self.say("Project notes saved")
             win.destroy()
         bf = ttk.Frame(win)
@@ -4969,7 +5036,13 @@ class App:
             """UI thread: show the new files and report how many were added."""
             self.project_changed()
             self.say(f"Added {len(names)} file(s) to the project", secs=8)
-        self.background(lambda: proj.add(paths), done)
+
+        def work():
+            """File-work thread: copy the files in, and note their names in the log."""
+            names = proj.add(paths)
+            self.write_log(proj, "Files added", f"{len(names)}: {', '.join(names)}")
+            return names
+        self.background(work, done)
 
     def project_export(self, names=None):
         """Copy files out of the project to a folder. All files when none are given.
@@ -4988,8 +5061,14 @@ class App:
         if not d:
             return
         self.say("Exporting…", secs=120)
-        self.background(lambda: (proj.sync(), proj.export(names, d))[1],
-                        lambda n: self.say(f"Exported {n} file(s) to {d}", secs=8))
+
+        def work():
+            """File-work thread: export the files in their newest state, and note it in the log."""
+            proj.sync()
+            n = proj.export(names, d)
+            self.write_log(proj, "Files exported", f"{n} to {d}: {', '.join(names)}")
+            return n
+        self.background(work, lambda n: self.say(f"Exported {n} file(s) to {d}", secs=8))
 
     def project_delete(self, names):
         """Delete files from the project and from its work folder, after the user confirms.
@@ -5003,7 +5082,7 @@ class App:
                                    parent=self.ask_parent()):
             return
         if self.review is not None:       # the picture on screen may be one of them
-            self.go_live()
+            self.go_live(by_user=False)
 
         def done(failed):
             """UI thread: update the lists and report. failed holds the names that could not be deleted."""
@@ -5012,7 +5091,15 @@ class App:
                 self.say(f"{len(failed)} file(s) are open in another program and were kept", True, 10)
             else:
                 self.say(f"Deleted {what} from the project")
-        self.background(lambda: proj.delete(names), done)
+
+        def work():
+            """File-work thread: delete the files, and note the deleted ones in the log."""
+            failed = proj.delete(names)
+            gone = [n for n in names if n not in failed]
+            if gone:
+                self.write_log(proj, "Files deleted", f"{len(gone)}: {', '.join(gone)}")
+            return failed
+        self.background(work, done)
 
     def project_open_file(self, name):
         """Open one file of the project: a picture in the app for review, any other file in its standard program."""
@@ -5022,7 +5109,81 @@ class App:
         try:
             paths.open_path(path)
         except OSError as e:
-            self.say(str(e), True)
+            return self.say(str(e), True)
+        self.record("File opened", name)
+
+    # The log of the project: who did what, and when (see microview/actionlog.py).
+    #   record()        for an action on the UI thread. Most functions call it when the action is done.
+    #   write_log()     for the end of a job on the file-work thread.
+    #   log_settings()  finds changed settings by itself, so no slider or box needs a call.
+    # An action that only changes the view (zoom, move, another tab) has no entry.
+    def record(self, action, detail=""):
+        """Note an action of the user in the log of the open project. Without a project this does nothing.
+
+        The entry gets the time of this call. The file-work thread writes it, because the
+        project file can be busy with a large video, and the window must not wait for that.
+        """
+        if self.project is not None:
+            self.io.submit(self.write_log, self.project, action, detail, datetime.now())
+
+    def write_log(self, proj, action, detail="", when=None):
+        """File-work thread: write one entry in the log of the project proj. None means: no project.
+
+        when  the time of the action, or None for now.
+
+        A log that cannot be written must not stop the work of the user. The app then tells
+        the user one time, and the details go into the log file of the app.
+        """
+        if proj is None:
+            return
+        try:
+            proj.add_log(actionlog.entry(self.user, action, detail, when))
+        except sqlite3.Error:
+            log.exception("project log")
+            if not self.log_failed:
+                self.log_failed = True
+                self.uiq.put(lambda: self.say("The project log could not be written, so an action is missing in it. "
+                                              f"{paths.LOG_NAME} has the details", True, 12))
+        else:
+            self.log_failed, self.log_new = False, True
+
+    def log_state(self):
+        """Return all settings that the project log follows, in the form that JSON gives.
+
+        These are the settings of the project, plus what the user can change for this computer
+        only (the controls and the names of the cameras) and the compare mode.
+        """
+        state = {**self.project_settings(), "compare": self.cmp.get(),
+                 **{k: self.cfg[k] for k in ("controls", "camera_names")}}
+        return json.loads(json.dumps(state))
+
+    def log_settings(self, now=False):
+        """Note the changed settings in the project log. slow_update() calls this.
+
+        A slider gives many values while it moves. So a change goes into the log when it stayed
+        the same for one second, as one entry from the old to the new value.
+        now  True does not wait. Used before the project is saved or closed.
+        """
+        if self.project is None or self.log_seen is None or not now and time.time() - self.log_t < 1:
+            return
+        self.log_t, before, self.log_last = time.time(), self.log_last, self.log_state()
+        if self.log_last != self.log_seen and (now or self.log_last == before):
+            for action, detail in actionlog.changes(self.log_seen, self.log_last):
+                self.record(action, detail)
+            self.log_seen = self.log_last
+
+    def log_close(self):
+        """Write the last entries before the project closes: the last changed settings, and the end."""
+        self.log_settings(now=True)
+        self.record("Project closed", "The changed settings were not saved" if self.discard else "")
+        self.log_seen = self.log_last = None
+
+    def project_log(self):
+        """Open the window with the log of the project, or bring it to the front when it is open."""
+        if self.log_win:
+            self.log_win.win.lift()
+        else:
+            self.log_win = ProjectLog(self)
 
     def project_files(self):
         """Open the window with the files of the project, or bring it to the front when it is open."""
@@ -5051,7 +5212,8 @@ class App:
         for item in (None, ("Project files…", self.project_files), ("Add files…", self.project_add),
                      ("Export all files…", self.project_export), None, ("Save now", self.save_project),
                      ("Save a copy…", self.copy_project), ("Rename…", self.rename_project),
-                     ("Notes…", self.project_notes), None, ("Close project", self.close_project)):
+                     ("Notes…", self.project_notes), ("Project log…", self.project_log), None,
+                     ("Close project", self.close_project)):
             if item is None:
                 m.add_separator()
             else:
@@ -5099,6 +5261,7 @@ class App:
             if self.cmp.get() == "Off":
                 self.cmp.set("Split")
             self.sync_cmp()
+            self.record("Reference set", "The picture in view")
 
     def load_ref(self):
         """Ask for a picture file and use it as the reference."""
@@ -5113,9 +5276,12 @@ class App:
         self.set_areas(load_areas(p, ref.shape[1::-1]))
         self.ref_lbl.config(text=f"Reference: {Path(p).name}")
         self.sync_cmp()
+        self.record("Reference set", p)
 
     def clear_ref(self):
         """Drop the reference and switch comparing off."""
+        if self.eng.ref is not None:
+            self.record("Reference removed")
         self.cmp.set("Off")
         self.eng.ref = None
         self.ref_lbl.config(text="No reference set")
@@ -5137,6 +5303,7 @@ class App:
             return self.say(f"Could not save the reference: {e}", True, 10)
         self.ref_lbl.config(text=f"Reference: {p.name}")
         self.say(f"Reference saved with {len(self.eng.areas)} area(s)")
+        self.record("Reference saved", f"{p}, {len(self.eng.areas)} area(s)")
 
     # ---- the areas of the reference
     # Each area is a dict with "name", "limit" (percent) and "box" (x0, y0, x1, y1 in pixels of
@@ -5185,6 +5352,7 @@ class App:
         if a:
             self.set_areas([*self.eng.areas, a])
             self.say("Area added. Click Save reference… to keep it with the reference")
+            self.record("Area added", f"{a['name']}: {a['limit']:g} %")
 
     def ask_area(self, a):
         """Ask for the name and the limit of the area a. Returns a new area, or None when the user cancelled."""
@@ -5209,11 +5377,13 @@ class App:
         a = self.ask_area(self.eng.areas[i]) if i is not None else None
         if a:
             self.set_areas([*self.eng.areas[:i], a, *self.eng.areas[i + 1:]])
+            self.record("Area changed", f"{a['name']}: {a['limit']:g} %")
 
     def remove_area(self):
         """Remove the selected area."""
         i = self.picked_area()
         if i is not None:
+            self.record("Area removed", self.eng.areas[i]["name"])
             self.set_areas([*self.eng.areas[:i], *self.eng.areas[i + 1:]])
 
     def area_items(self):
@@ -5389,6 +5559,10 @@ class App:
             if unsaved != self.unsaved:
                 self.unsaved = unsaved
                 self.show_project()
+        self.log_settings()
+        if self.log_win and self.log_new:
+            self.log_new = False
+            self.log_win.fill()
         if self.project and not self.sync_busy and time.time() - self.sync_t > 4:
             self.project_sync()           # keep the project file up to date with new captures
         # Show the size in use when the camera does not have the wanted one. The setting keeps
@@ -5442,6 +5616,10 @@ class App:
         if self.project and not self.ask_save("Close Micro View"):
             return                        # the user cancelled: stay open
         self.closing = True
+        if self.project:
+            if self.eng.writer is not None:            # step 3 closes this video
+                self.record("Video saved", self.rec_path.name)
+            self.log_close()
         self.helper.hide_tip()
         if self.is_full:
             self.root.attributes("-fullscreen", False)
@@ -5761,7 +5939,117 @@ class ProjectFiles:
         text = simpledialog.askstring("Note", f"Note for {sel[0]}:", initialvalue=old, parent=self.win)
         if text is not None:
             self.proj.set_note(sel[0], text.strip())
+            self.app.record("Note of a file changed", f"{sel[0]}: {text.strip()}")
             self.fill()
+
+
+class ProjectLog:
+    """The window that lists the actions of the users in the open project: find, select a user, copy, export.
+
+    The window only reads. App writes the entries, and slow_update() calls fill() when there is a
+    new one. App.log_win points to the open window. All methods run on the UI thread.
+
+    EVERYONE is the first choice of the user filter. WIDTHS are the widths of the columns of
+    actionlog.COLUMNS, in pixels.
+    """
+    EVERYONE = "All users"
+    WIDTHS = 150, 130, 200, 420
+
+    def __init__(self, app):
+        """Build the window for the project that is open in app, and fill the list."""
+        self.app, self.proj, self.found = app, app.project, []
+        w = self.win = tk.Toplevel(app.root, bg=PANEL, padx=10, pady=10)
+        r = app.root                      # open in the middle of the main window
+        w.geometry(f"940x540+{r.winfo_rootx() + max(0, (r.winfo_width() - 940) // 2)}"
+                   f"+{r.winfo_rooty() + max(0, (r.winfo_height() - 540) // 3)}")
+        w.minsize(640, 320)
+        w.transient(app.root)
+        w.protocol("WM_DELETE_WINDOW", self.close)
+        w.bind("<Escape>", lambda e: self.close())
+
+        top = ttk.Frame(w)
+        top.pack(fill="x")
+        ttk.Label(top, text="Find ").pack(side="left")
+        self.find = tk.StringVar()
+        ttk.Entry(top, textvariable=self.find, width=26).pack(side="left")
+        self.find.trace_add("write", lambda *_: self.fill())
+        self.user = tk.StringVar(value=self.EVERYONE)
+        self.user_box = ttk.Combobox(top, textvariable=self.user, state="readonly", width=18, takefocus=0)
+        self.user_box.pack(side="left", padx=8)
+        self.user_box.bind("<<ComboboxSelected>>", lambda e: self.fill())
+        self.info = ttk.Label(top, style="Dim.TLabel")
+        self.info.pack(side="right")
+
+        bar = ttk.Frame(w)
+        bar.pack(side="bottom", fill="x")
+        for t, cmd, s in (("Export log…", self.export, "Go.TButton"), ("Copy selected", self.copy, "TButton"),
+                          ("Close", self.close, "TButton")):
+            ttk.Button(bar, text=t, command=cmd, style=s, takefocus=0).pack(side="left", fill="x", expand=True, padx=1)
+
+        mid = ttk.Frame(w)
+        mid.pack(fill="both", expand=True, pady=8)
+        self.tree = ttk.Treeview(mid, columns=actionlog.COLUMNS, show="headings", selectmode="extended")
+        for c, width in zip(actionlog.COLUMNS, self.WIDTHS):
+            self.tree.heading(c, text=c, anchor="w")
+            self.tree.column(c, width=width, anchor="w", stretch=c == "Detail")
+        sb = ttk.Scrollbar(mid, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.tree.pack(fill="both", expand=True)
+        self.fill()
+
+    def close(self):
+        """Close the window and tell the app that it is gone."""
+        self.app.log_win = None
+        self.win.destroy()
+
+    def fill(self):
+        """Read the log again, and show the entries that fit the search and the user. The newest is at the top.
+
+        The id of a row is the number of the entry, counted from the oldest. New entries do not
+        change it, so the selection and the place in the list stay while the log grows.
+        """
+        self.win.title(f"Project log - {self.proj.name}")
+        entries = self.proj.log()
+        self.user_box.config(values=[self.EVERYONE, *sorted({e[1] for e in entries}, key=str.lower)])
+        user = "" if self.user.get() == self.EVERYONE else self.user.get()
+        self.found = actionlog.find(entries, self.find.get(), user)
+        number = {id(e): len(entries) - i for i, e in enumerate(entries)}
+        keep, place = self.tree.selection(), self.tree.yview()[0]
+        self.tree.delete(*self.tree.get_children())
+        for e in self.found[:LOG_ROWS]:
+            self.tree.insert("", "end", iid=str(number[id(e)]), values=(actionlog.local_time(e[0]), *e[1:]))
+        self.tree.selection_set([n for n in keep if self.tree.exists(n)])
+        self.tree.yview_moveto(place)
+        more = f", the newest {LOG_ROWS} are shown" if len(self.found) > LOG_ROWS else ""
+        self.info.config(text=f"{len(self.found)} of {len(entries)} action(s){more}")
+
+    def copy(self):
+        """Copy the selected entries to the clipboard, one line for each, with a tab between the columns."""
+        rows = [self.tree.item(n, "values") for n in self.tree.selection()]
+        if not rows:
+            return self.info.config(text="Select one or more actions first")
+        self.win.clipboard_clear()
+        self.win.clipboard_append("\n".join("\t".join(map(str, r)) for r in rows))
+        self.info.config(text=f"Copied {len(rows)} action(s)")
+
+    def export(self):
+        """Ask for a file name and write the entries that fit the search and the user to a CSV file."""
+        entries = self.found
+        if not entries:
+            return self.info.config(text="No actions to export")
+        p = filedialog.asksaveasfilename(title="Export the log", parent=self.win, defaultextension=".csv",
+                                         initialfile=f"{safe_name(self.proj.name) or 'project'}_log",
+                                         filetypes=[("Table for a spreadsheet", "*.csv")])
+        if not p:
+            return
+        try:
+            actionlog.write_csv(p, entries)
+        except OSError as e:
+            return messagebox.showerror("Export the log", "The log was not exported. Close the file if it is open in "
+                                                          f"a spreadsheet, then try again.\n\n{e}", parent=self.win)
+        self.info.config(text=f"Exported {len(entries)} action(s)")
+        self.app.record("Log exported", f"{len(entries)} action(s) to {p}")
 
 
 def self_test(report=None):
